@@ -240,7 +240,16 @@ pub fn builtin() -> Vec<Palette> {
     vec![dungeon()]
 }
 
+/// Palette names become file names in `<work dir>/palettes`, so only `[A-Za-z0-9_-]`, 1-64 chars.
+pub fn check_name(name: &str) -> Result<()> {
+    if name.is_empty() || name.len() > 64 || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        bail!("bad palette name '{name}': use 1-64 chars from A-Z a-z 0-9 _ -")
+    }
+    Ok(())
+}
+
 pub fn load(home: &Path, name: &str) -> Result<Pal> {
+    check_name(name)?;
     for b in builtin() {
         if b.name == name {
             return Pal::new(b);
@@ -282,5 +291,16 @@ mod tests {
         assert_eq!(p.darkest(), 1);
         assert!(p.resolve("Q").is_err());
         assert_eq!(p.resolve_many(&["3456".into()]).unwrap().len(), 4);
+    }
+
+    #[test]
+    fn palette_names() {
+        for ok in ["dungeon", "my-pal_2"] {
+            assert!(check_name(ok).is_ok(), "{ok}");
+        }
+        for bad in ["", "../x", "..", "a/b", "a\\b", "C:x", "a.b", &"x".repeat(65)] {
+            assert!(check_name(bad).is_err(), "{bad}");
+        }
+        assert!(load(Path::new("."), "../x").is_err());
     }
 }

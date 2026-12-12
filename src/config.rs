@@ -1,9 +1,11 @@
 //! Machine-specific configuration, kept out of git.
 //!
-//! Every setting comes from the environment or from a `.env` file (`KEY=VALUE` lines, `#` comments).
-//! Lookup order for each key: real environment variable, `.env` next to the executable, `.env` in the
-//! current directory. Only `PIXELFORGE_*` keys are read from `.env` files, so a project's own `.env`
-//! cannot change anything else.
+//! Every setting comes from the environment or from a `.env` file (`KEY=VALUE` lines, `#` comments)
+//! next to the executable; a real environment variable wins. Only `PIXELFORGE_*` keys are read.
+//!
+//! A `.env` in the current directory is deliberately ignored: MCP clients start the server inside
+//! whatever project is open, so a foreign repo could otherwise ship `PIXELFORGE_ROOTS=C:\` and widen
+//! the sandbox to the whole disk. Only files the user placed next to the binary are trusted.
 //!
 //! - `PIXELFORGE_HOME`  work dir with `sprites/`, `palettes/`, `out/` (default `%LOCALAPPDATA%\pixelforge`).
 //! - `PIXELFORGE_ROOTS` extra directories tools may read and write, separated like `PATH`
@@ -18,20 +20,11 @@ pub struct Config {
 }
 
 impl Config {
-    /// Real environment first, then `.env` files.
+    /// Real environment first, then `.env` next to the executable (never the current directory, see module docs).
     pub fn load() -> Config {
-        let mut files = vec![];
-        if let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) {
-            files.push(dir.join(".env"));
-        }
-        if let Ok(cwd) = std::env::current_dir() {
-            files.push(cwd.join(".env"));
-        }
         let mut vars = HashMap::new();
-        for f in files.iter().rev() {
-            if let Ok(text) = std::fs::read_to_string(f) {
-                vars.extend(parse_env(&text));
-            }
+        if let Some(text) = std::env::current_exe().ok().and_then(|e| std::fs::read_to_string(e.parent()?.join(".env")).ok()) {
+            vars.extend(parse_env(&text));
         }
         for (k, v) in std::env::vars() {
             if k.starts_with("PIXELFORGE_") {
@@ -102,7 +95,8 @@ impl Roots {
         self.dirs.iter().map(|d| display(d)).collect::<Vec<_>>().join(", ")
     }
 
-    /// Absolute form of `p` if it lies inside one of the roots (the file itself need not exist yet).
+    /// Resolved form of `p` (links and `..` gone) if it lies inside one of the roots; the file itself need not
+    /// exist yet. Callers must use the returned path, never `p`, so later prefix checks see the real location.
     pub fn check(&self, p: &Path) -> Result<PathBuf> {
         let abs = if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir()?.join(p) };
         // canonicalize the longest existing prefix; the rest must be plain names
@@ -117,9 +111,11 @@ impl Roots {
         if rest.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
             bail!("path {} must not contain '..'", abs.display())
         }
-        let real = std::fs::canonicalize(base)?.join(rest);
+        let canon = std::fs::canonicalize(base)?;
+        // join("") would append a trailing separator and break reading an existing file
+        let real = if rest.as_os_str().is_empty() { canon } else { canon.join(rest) };
         if self.dirs.iter().any(|d| real.starts_with(d)) {
-            Ok(abs)
+            Ok(simplify(&real))
         } else {
             bail!("path {} is outside the allowed folders ({}); add its folder to PIXELFORGE_ROOTS", abs.display(), self.list())
         }
@@ -128,8 +124,17 @@ impl Roots {
 
 /// Path without the Windows `\\?\` prefix that canonicalize adds.
 fn display(p: &Path) -> String {
+    simplify(p).to_string_lossy().to_string()
+}
+
+/// Canonical path in its everyday form: `\\?\C:\x` -> `C:\x` (drive paths only; UNC and other verbatim
+/// forms stay as they are). Keeps messages and manifest paths readable; std re-adds the prefix for long paths.
+pub fn simplify(p: &Path) -> PathBuf {
     let s = p.to_string_lossy();
-    s.strip_prefix(r"\\?\").unwrap_or(&s).to_string()
+    match s.strip_prefix(r"\\?\") {
+        Some(rest) if rest.len() >= 3 && rest.as_bytes()[0].is_ascii_alphabetic() && &rest.as_bytes()[1..3] == br":\" => PathBuf::from(rest),
+        _ => p.to_path_buf(),
+    }
 }
 
 #[cfg(test)]
@@ -140,6 +145,14 @@ mod tests {
     fn env_file_only_pixelforge_keys() {
         let v = parse_env("# c\nPIXELFORGE_HOME=\"C:/w\"\nexport PIXELFORGE_ROOTS='a;b'\nAPI_KEY=x\n\n");
         assert_eq!(v, vec![("PIXELFORGE_HOME".into(), "C:/w".into()), ("PIXELFORGE_ROOTS".into(), "a;b".into())]);
+    }
+
+    #[test]
+    fn simplify_drive_paths_only() {
+        assert_eq!(simplify(Path::new(r"\\?\D:\a\b")), PathBuf::from(r"D:\a\b"));
+        assert_eq!(simplify(Path::new(r"\\?\UNC\srv\s")), PathBuf::from(r"\\?\UNC\srv\s"));
+        assert_eq!(simplify(Path::new(r"\\?\a€x")), PathBuf::from(r"\\?\a€x"));
+        assert_eq!(simplify(Path::new("/home/x")), PathBuf::from("/home/x"));
     }
 
     #[test]
@@ -162,6 +175,16 @@ mod tests {
         assert!(r.check(&outside.join("a.png")).is_err());
         assert!(r.check(&home.join("..").join("outside").join("a.png")).is_err());
         assert!(r.check(&home.join("nope").join("..").join("..").join("outside")).is_err());
+        // resolved path comes back: no `..`, inside the canonical root
+        let got = r.check(&home.join("..").join("extra").join("a.png")).unwrap();
+        assert!(!got.components().any(|c| c == Component::ParentDir), "{}", got.display());
+        assert!(got.starts_with(simplify(&std::fs::canonicalize(&extra).unwrap())), "{}", got.display());
+        assert!(!got.to_string_lossy().starts_with(r"\\?\"));
+        // an existing file stays a readable file after check
+        std::fs::write(extra.join("f.txt"), "x").unwrap();
+        let f = r.check(&extra.join("f.txt")).unwrap();
+        assert!(f.is_file(), "{}", f.display());
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "x");
         std::fs::remove_dir_all(&t).unwrap();
     }
 }

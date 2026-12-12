@@ -1,6 +1,6 @@
 //! Tool implementations shared by the MCP server and the CLI.
 use crate::atlas;
-use crate::config::{Config, Roots};
+use crate::config::{self, Config, Roots};
 use crate::import::{self, ImportOpts};
 use crate::palette::{self, PColor, Pal, Palette};
 use crate::render::{self, PreviewOpts, SheetItem};
@@ -395,6 +395,7 @@ impl Core {
     }
 
     pub fn palette_define(&self, p: PaletteDefine) -> Result<Out> {
+        palette::check_name(&p.name)?;
         if palette::builtin().iter().any(|b| b.name == p.name) {
             bail!("'{}' is a builtin palette; pick another name (use base: \"{}\" to extend it)", p.name, p.name)
         }
@@ -691,9 +692,13 @@ impl Core {
 
     pub fn sprite_delete(&self, p: SpriteName) -> Result<Out> {
         let path = self.sprite_path(&p.sprite)?;
-        if !path.starts_with(self.home.join("sprites")) {
-            bail!("only sprites in the work dir can be deleted with this tool")
+        // compare real locations: a lexical check would let `sprites/../../x` through
+        let real = std::fs::canonicalize(&path).with_context(|| format!("sprite {} not found", path.display()))?;
+        let sprites = std::fs::canonicalize(self.home.join("sprites"))?;
+        if !real.starts_with(&sprites) || !real.is_file() || !real.to_string_lossy().to_lowercase().ends_with(".pf.json") {
+            bail!("sprite_delete only removes .pf.json files in {}", config::simplify(&sprites).display())
         }
+        let path = config::simplify(&real);
         std::fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
         Ok(Out::text(format!("deleted {}", path.display())))
     }

@@ -23,7 +23,8 @@ pixelforge call <tool> '<json>' # one tool from the shell; images -> $PIXELFORGE
 ## Configuration (kept out of git)
 
 Paths are machine-specific, so they never live in the repo. Copy `.env.example` to `.env` (git-ignored) next to
-the executable or in the folder you run it from, or set the variables in the environment (they win):
+the executable, or set the variables in the environment (they win). A `.env` in the current folder is ignored: MCP
+clients start the server inside whatever project is open, and that project must not be able to widen the sandbox.
 
 | Variable | Meaning |
 |---|---|
@@ -32,6 +33,8 @@ the executable or in the folder you run it from, or set the variables in the env
 
 Every path a tool receives (sprite files, imported images, atlas sources, outputs, manifests) must resolve inside
 the work dir or one of the roots; `..` and links cannot escape them. Only `PIXELFORGE_*` keys are read from `.env`.
+Palette names must be simple (`A-Z a-z 0-9 _ -`, 1-64 chars). `sprite_delete` removes only `.pf.json` files in the
+work dir's `sprites/`.
 
 Claude Code: `claude mcp add -s user pixelforge -- <path>\pixelforge.exe` (paths from `.env` next to the exe), or add
 `-e PIXELFORGE_HOME=... -e PIXELFORGE_ROOTS=...`.
