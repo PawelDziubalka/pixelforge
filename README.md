@@ -46,3 +46,7 @@ Tools: `palette_list`, `palette_show`, `palette_define`, `sprite_new`, `sprite_l
 cargo build --release   # pure Rust, no C toolchain needed
 cargo test
 ```
+
+## License
+
+MIT, see [LICENSE](LICENSE).
