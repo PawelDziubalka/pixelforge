@@ -3,6 +3,7 @@
 //! `pixelforge call <tool> <json|@file>` -> run one tool from the command line (images saved to work/out/cli_*.png)
 mod atlas;
 mod color;
+mod config;
 mod core;
 mod import;
 mod palette;
@@ -135,7 +136,8 @@ impl ServerHandler for Forge {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build()).with_instructions(
             "pixelforge: palette-indexed pixel art for a dark fantasy HTML Canvas game. Sprites live in the work dir as readable JSON \
              (rows of palette chars, '.' transparent). Typical flow: palette_show -> sprite_new -> sprite_draw (grid rows) -> outline/shadow -> \
-             sprite_frames (idle/hit) -> sheet_variants -> atlas_pack into the game. AI images: image_import (bg removal, fit, palette).",
+             sprite_frames (idle/hit) -> sheet_variants -> atlas_pack into the game. AI images: image_import (bg removal, fit, palette). \
+             File paths must lie in the work dir or the folders set in PIXELFORGE_ROOTS; others are refused.",
         )
     }
 }
@@ -157,7 +159,7 @@ fn cli(core: core::Core, args: &[String]) -> anyhow::Result<()> {
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let core = core::Core::new()?;
+    let core = core::Core::new(&config::Config::load())?;
     match args.first().map(String::as_str) {
         None | Some("mcp") => {
             let service = Forge::new(core).serve(rmcp::transport::stdio()).await?;

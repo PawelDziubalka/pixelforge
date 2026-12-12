@@ -1,3 +1,6 @@
 target/
 *.pdb
 .claude/
+
+# machine-specific config (paths); copy .env.example to .env
+.env

@@ -1,5 +1,6 @@
 //! Tool implementations shared by the MCP server and the CLI.
 use crate::atlas;
+use crate::config::{Config, Roots};
 use crate::import::{self, ImportOpts};
 use crate::palette::{self, PColor, Pal, Palette};
 use crate::render::{self, PreviewOpts, SheetItem};
@@ -295,6 +296,7 @@ pub struct AtlasPack {
 
 pub struct Core {
     pub home: PathBuf,
+    roots: Roots,
 }
 
 fn name_from_path(p: &Path) -> String {
@@ -310,27 +312,35 @@ fn valid_mirror(m: &str) -> Result<()> {
 }
 
 impl Core {
-    pub fn new() -> Result<Core> {
-        let home = std::env::var_os("PIXELFORGE_HOME").map(PathBuf::from).unwrap_or_else(|| {
-            std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("pixelforge")
-        });
+    pub fn new(cfg: &Config) -> Result<Core> {
+        let home = cfg.home();
         for d in ["sprites", "palettes", "out"] {
             std::fs::create_dir_all(home.join(d)).with_context(|| format!("creating {}", home.display()))?;
         }
-        Ok(Core { home })
+        let roots = Roots::new(&home, &cfg.extra_roots())?;
+        Ok(Core { home, roots })
     }
 
-    pub fn sprite_path(&self, s: &str) -> PathBuf {
+    /// Sprite name (in the work dir) or a `.pf.json` path inside the allowed folders.
+    pub fn sprite_path(&self, s: &str) -> Result<PathBuf> {
         if s.ends_with(".pf.json") || s.contains('/') || s.contains('\\') {
-            PathBuf::from(s)
+            self.roots.check(Path::new(s))
+        } else if s.is_empty() || s.contains(':') {
+            bail!("bad sprite name '{s}'")
         } else {
-            self.home.join("sprites").join(format!("{s}.pf.json"))
+            Ok(self.home.join("sprites").join(format!("{s}.pf.json")))
         }
     }
 
-    fn out_path(&self, s: &str) -> PathBuf {
+    /// Output file or folder: relative to `<work dir>/out`, or absolute inside the allowed folders.
+    fn out_path(&self, s: &str) -> Result<PathBuf> {
         let p = PathBuf::from(s);
-        if p.is_absolute() { p } else { self.home.join("out").join(p) }
+        self.roots.check(&if p.is_absolute() { p } else { self.home.join("out").join(p) })
+    }
+
+    /// Input file or folder (images, atlas sources) inside the allowed folders.
+    fn in_path(&self, s: &str) -> Result<PathBuf> {
+        self.roots.check(Path::new(s))
     }
 
     fn pal(&self, name: &str) -> Result<Pal> {
@@ -338,7 +348,7 @@ impl Core {
     }
 
     fn load(&self, s: &str) -> Result<(Sprite, Pal, PathBuf)> {
-        let path = self.sprite_path(s);
+        let path = self.sprite_path(s)?;
         let pal = self.pal(&sprite::read_palette_name(&path).with_context(|| format!("sprite '{s}' not found"))?)?;
         let sp = Sprite::read(&path, &pal)?;
         Ok((sp, pal, path))
@@ -412,7 +422,7 @@ impl Core {
         if p.w == 0 || p.h == 0 || p.w > 512 || p.h > 512 {
             bail!("size must be 1..512")
         }
-        let path = self.sprite_path(&p.name);
+        let path = self.sprite_path(&p.name)?;
         if path.exists() && !p.overwrite {
             bail!("sprite '{}' exists (overwrite: true to replace, or sprite_copy)", p.name)
         }
@@ -625,7 +635,7 @@ impl Core {
         let png = self.preview_png(&sp, &pal, &frames, &o)?;
         let mut text = Self::summary(&sp);
         if let Some(s) = p.save {
-            let path = self.out_path(&s);
+            let path = self.out_path(&s)?;
             if let Some(d) = path.parent() {
                 std::fs::create_dir_all(d)?;
             }
@@ -657,7 +667,7 @@ impl Core {
 
     pub fn sprite_copy(&self, p: SpriteCopy) -> Result<Out> {
         let (mut sp, pal, _) = self.load(&p.from)?;
-        let to = self.sprite_path(&p.to);
+        let to = self.sprite_path(&p.to)?;
         if to.exists() && !p.overwrite {
             bail!("'{}' exists (overwrite: true)", to.display())
         }
@@ -680,7 +690,7 @@ impl Core {
     }
 
     pub fn sprite_delete(&self, p: SpriteName) -> Result<Out> {
-        let path = self.sprite_path(&p.sprite);
+        let path = self.sprite_path(&p.sprite)?;
         if !path.starts_with(self.home.join("sprites")) {
             bail!("only sprites in the work dir can be deleted with this tool")
         }
@@ -692,7 +702,7 @@ impl Core {
 
     pub fn image_import(&self, p: ImageImport) -> Result<Out> {
         let pal_name = match &p.into {
-            Some(s) => sprite::read_palette_name(&self.sprite_path(s))?,
+            Some(s) => sprite::read_palette_name(&self.sprite_path(s)?)?,
             None => p.palette.clone(),
         };
         let pal = self.pal(&pal_name)?;
@@ -721,7 +731,7 @@ impl Core {
             alpha_threshold: 128,
             strip_outline: p.strip_outline,
         };
-        let img = import::load(&p.path)?;
+        let img = import::load(&self.in_path(&p.path)?.to_string_lossy())?;
         let results = match p.cells {
             Some([c, r]) if c * r > 1 => import::import_cells(img, c, r, &pal, &o)?,
             _ => vec![import::import_image(img, &pal, &o)?],
@@ -735,7 +745,7 @@ impl Core {
                 (sp, path)
             }
             None => {
-                let path = self.sprite_path(&p.name);
+                let path = self.sprite_path(&p.name)?;
                 if path.exists() && !p.overwrite {
                     bail!("sprite '{}' exists (overwrite: true or use 'into')", p.name)
                 }
@@ -781,7 +791,7 @@ impl Core {
         for (i, s) in p.items.iter().enumerate() {
             let lower = s.to_lowercase();
             if [".png", ".jpg", ".jpeg", ".webp"].iter().any(|e| lower.ends_with(e)) {
-                items.push(SheetItem { img: import::load(s)?, pixel: false });
+                items.push(SheetItem { img: import::load(&self.in_path(s)?.to_string_lossy())?, pixel: false });
                 desc.push(format!("#{} {s}", i + 1));
             } else {
                 let (name, frame) = match s.rsplit_once('@') {
@@ -797,7 +807,7 @@ impl Core {
         }
         let img = render::sheet(&items, p.bg.as_deref().unwrap_or("dungeon"), p.tile, p.real_size);
         let png = render::png(&img, false)?;
-        let out = self.out_path(p.out.as_deref().unwrap_or("variants.png"));
+        let out = self.out_path(p.out.as_deref().unwrap_or("variants.png"))?;
         if let Some(d) = out.parent() {
             std::fs::create_dir_all(d)?;
         }
@@ -814,7 +824,7 @@ impl Core {
         }
         let img = render::scale_nn(&img, p.scale.max(1));
         let png = render::png(&img, true)?;
-        let out = self.out_path(&p.out);
+        let out = self.out_path(&p.out)?;
         if let Some(d) = out.parent() {
             std::fs::create_dir_all(d)?;
         }
@@ -825,7 +835,12 @@ impl Core {
     pub fn atlas_pack(&self, p: AtlasPack) -> Result<Out> {
         let mut files: Vec<PathBuf> = vec![];
         for s in &p.sources {
-            let pb = PathBuf::from(s);
+            let lower = s.to_lowercase();
+            if lower.ends_with(".png") {
+                files.push(self.in_path(s)?);
+                continue;
+            }
+            let pb = if lower.ends_with(".pf.json") || s.contains(['/', '\\']) { self.in_path(s)? } else { self.sprite_path(s)? };
             if pb.is_dir() {
                 let mut v: Vec<PathBuf> = std::fs::read_dir(&pb)?.flatten().map(|e| e.path()).filter(|f| {
                     let n = f.to_string_lossy().to_lowercase();
@@ -833,10 +848,8 @@ impl Core {
                 }).collect();
                 v.sort();
                 files.extend(v);
-            } else if s.to_lowercase().ends_with(".png") {
-                files.push(pb);
             } else {
-                files.push(self.sprite_path(s));
+                files.push(pb);
             }
         }
         if files.is_empty() {
@@ -873,7 +886,7 @@ impl Core {
             }
         }
         let (sheet, data) = atlas::build(&p.atlas, &items, &assets, p.padding, p.max_size)?;
-        let out_dir = self.out_path(&p.out_dir);
+        let out_dir = self.out_path(&p.out_dir)?;
         std::fs::create_dir_all(&out_dir)?;
         let png = render::png(&sheet, true)?;
         let png_path = out_dir.join(format!("{}.png", p.atlas));
@@ -892,7 +905,7 @@ impl Core {
             json_path.display()
         );
         if let Some(m) = &p.manifest {
-            let mp = self.out_path(m);
+            let mp = self.out_path(m)?;
             let rel = relative_dir(mp.parent().unwrap_or(Path::new(".")), &out_dir);
             let v: Value = atlas::update_manifest(&mp, &p.atlas, &rel, &assets, &items)?;
             text.push_str(&format!("\nmanifest {} updated ({} assets total)", mp.display(), v["assets"].as_object().map_or(0, |o| o.len())));
