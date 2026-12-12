@@ -459,12 +459,15 @@ impl Core {
             },
             None => sp.default_layer(),
         };
+        // outline/shadow ops insert layers, so re-resolve the drawing layer by name before every op
+        let layer_name = sp.frames[0].layers[layer].name.clone();
         let mut log = vec![];
         for (i, op) in p.ops.iter().enumerate() {
-            log.push(sprite::apply(&mut sp, &pal, p.frame, layer, op).with_context(|| format!("op #{i}"))?);
+            let li = sp.layer_index(&layer_name)?;
+            log.push(sprite::apply(&mut sp, &pal, p.frame, li, op).with_context(|| format!("op #{i}"))?);
         }
         sp.write(&path, &pal)?;
-        let mut out = Out::text(format!("{} | frame {} layer '{}' | {}", Self::summary(&sp), p.frame, sp.frames[0].layers[layer].name, log.join("; ")));
+        let mut out = Out::text(format!("{} | frame {} layer '{}' | {}", Self::summary(&sp), p.frame, layer_name, log.join("; ")));
         if p.preview {
             let o = PreviewOpts { scale: p.scale, bg: p.bg.unwrap_or_else(|| "dungeon".into()), ..Default::default() };
             out = out.img(self.preview_png(&sp, &pal, &[p.frame], &o)?);
