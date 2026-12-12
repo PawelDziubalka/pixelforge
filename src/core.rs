@@ -232,8 +232,13 @@ pub struct ImageImport {
     /// Minimal opaque share of a block (0..1) to become a pixel
     #[serde(default = "half")]
     pub coverage: f32,
-    /// Add a 1px outline with this color (e.g. "0"); omit for none
+    /// Add a 1px outline with this color (e.g. "0"); omit for none. The outline color is then kept out of the fill.
     pub outline: Option<String>,
+    /// Lighter outline color on the lit (top/left) side, e.g. "3" or "5" - keeps dark sprites readable on the dark game background
+    pub rim: Option<String>,
+    /// Strip the source's own thick dark outline before reducing (default true; set false for dark, outline-less art)
+    #[serde(default = "yes")]
+    pub strip_outline: bool,
     /// Split the source into [cols, rows] cells = animation frames (common scale)
     pub cells: Option<[u32; 2]>,
     /// Append the result as new frame(s) to this existing sprite instead of creating one
@@ -697,11 +702,21 @@ impl Core {
             trim: p.trim,
             method: p.method.clone(),
             dither: p.dither,
-            allowed: pal.resolve_many(&p.colors)?,
+            allowed: {
+                let mut a = pal.resolve_many(&p.colors)?;
+                if a.is_empty() {
+                    if let Some(oc) = &p.outline {
+                        let oc = pal.resolve(oc)?;
+                        a = (1..pal.n() as u8).filter(|&i| i != oc).collect();
+                    }
+                }
+                a
+            },
             align: p.align.clone(),
             pad: p.pad,
             coverage: p.coverage,
             alpha_threshold: 128,
+            strip_outline: p.strip_outline,
         };
         let img = import::load(&p.path)?;
         let results = match p.cells {
@@ -741,7 +756,7 @@ impl Core {
         }
         let mut log = vec![];
         if let Some(c) = &p.outline {
-            log.push(sprite::apply(&mut sp, &pal, 0, 0, &Op::Outline { c: Some(c.clone()), diagonal: false, all_frames: true })?);
+            log.push(sprite::apply(&mut sp, &pal, 0, 0, &Op::Outline { c: Some(c.clone()), rim: p.rim.clone(), diagonal: false, all_frames: true })?);
         }
         sp.write(&path, &pal)?;
         let frames: Vec<usize> = (first_new..sp.frames.len()).collect();

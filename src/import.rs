@@ -30,6 +30,8 @@ pub struct ImportOpts {
     /// minimal share of opaque source pixels for a target pixel to be opaque
     pub coverage: f32,
     pub alpha_threshold: u8,
+    /// remove the source's own dark outline before reduction (a fresh 1px outline is added afterwards)
+    pub strip_outline: bool,
 }
 
 pub struct Imported {
@@ -156,9 +158,12 @@ pub fn quantize_fit(src: &RgbaImage, pal: &Pal, o: &ImportOpts) -> Result<Import
             };
             let idx = match o.method.as_str() {
                 "mode" => {
+                    // votes weighted by lightness: thin bright accents (drips, gems, eyes) survive the reduction
                     let mut counts: HashMap<u8, u32> = HashMap::new();
                     for c in &opaque {
-                        *counts.entry(q(*c)).or_default() += 1;
+                        let i = q(*c);
+                        let l = pal.lab_of(i)[0].clamp(0.0, 1.0);
+                        *counts.entry(i).or_default() += (10.0 + 25.0 * l) as u32;
                     }
                     let best = counts.values().copied().max().unwrap_or(0);
                     let ties: Vec<u8> = counts.iter().filter(|e| *e.1 == best).map(|e| *e.0).collect();
@@ -203,12 +208,77 @@ pub fn quantize_fit(src: &RgbaImage, pal: &Pal, o: &ImportOpts) -> Result<Import
     Ok(Imported { px, report })
 }
 
+/// Source pixels per target pixel for an image of this size.
+fn src_per_px(img: &RgbaImage, o: &ImportOpts) -> f32 {
+    let inner_w = o.w.saturating_sub(2 * o.pad).max(1) as f32;
+    let inner_h = o.h.saturating_sub(2 * o.pad).max(1) as f32;
+    (img.width() as f32 / inner_w).max(img.height() as f32 / inner_h)
+}
+
+/// Remove the dark outline band the source art already has (AI pixel art draws thick black outlines that would
+/// swallow a whole target pixel after reduction). Only dark pixels (OKLab L < 0.3) within `band` px of transparency go.
+pub fn strip_dark_edge(img: &mut RgbaImage, band: u32, thr: u8) -> u32 {
+    if band == 0 {
+        return 0;
+    }
+    let (w, h) = (img.width() as i64, img.height() as i64);
+    let mut dist = vec![u32::MAX; (w * h) as usize];
+    let mut q = VecDeque::new();
+    for y in 0..h {
+        for x in 0..w {
+            if img.get_pixel(x as u32, y as u32)[3] < thr {
+                dist[(y * w + x) as usize] = 0;
+                q.push_back((x, y));
+            }
+        }
+    }
+    // image borders count as transparent too
+    while let Some((x, y)) = q.pop_front() {
+        let d = dist[(y * w + x) as usize];
+        if d >= band {
+            continue;
+        }
+        for (nx, ny) in [(x + 1, y), (x - 1, y), (x, y + 1), (x, y - 1)] {
+            if nx >= 0 && ny >= 0 && nx < w && ny < h && dist[(ny * w + nx) as usize] == u32::MAX {
+                dist[(ny * w + nx) as usize] = d + 1;
+                q.push_back((nx, ny));
+            }
+        }
+    }
+    let mut n = 0;
+    for y in 0..h {
+        for x in 0..w {
+            let d = dist[(y * w + x) as usize];
+            let edge_dist = (x.min(y).min(w - 1 - x).min(h - 1 - y) + 1) as u32;
+            if d.min(edge_dist) <= band && d != 0 {
+                let p = img.get_pixel_mut(x as u32, y as u32);
+                if color::oklab([p[0], p[1], p[2]])[0] < 0.3 {
+                    p[3] = 0;
+                    n += 1;
+                }
+            }
+        }
+    }
+    n
+}
+
 /// Full pipeline for one image (or one cell of a grid of frames).
 pub fn import_image(img: RgbaImage, pal: &Pal, o: &ImportOpts) -> Result<Imported> {
     let mut img = img;
     let key = remove_bg(&mut img, &o.bg, o.tol, o.holes)?;
-    let img = if o.trim { trim(&img, o.alpha_threshold).context("image is empty after background removal (lower tol or use bg:none)")? } else { img };
+    let mut img = if o.trim { trim(&img, o.alpha_threshold).context("image is empty after background removal (lower tol or use bg:none)")? } else { img };
+    let mut stripped = 0;
+    if o.strip_outline {
+        let band = (src_per_px(&img, o) * 0.6).round() as u32;
+        stripped = strip_dark_edge(&mut img, band, o.alpha_threshold);
+        if o.trim {
+            img = trim(&img, o.alpha_threshold).context("image is empty after stripping the outline (strip_outline: false)")?;
+        }
+    }
     let mut r = quantize_fit(&img, pal, o)?;
+    if stripped > 0 {
+        r.report = format!("source outline stripped ({stripped} px), {}", r.report);
+    }
     if let Some(k) = key {
         r.report = format!("bg removed (key {}), {}", color::to_hex([k[0], k[1], k[2], 255]), r.report);
     }
@@ -221,6 +291,10 @@ pub fn import_cells(img: RgbaImage, cols: u32, rows: u32, pal: &Pal, o: &ImportO
     let mut img = img;
     remove_bg(&mut img, &o.bg, o.tol, o.holes)?;
     let (cw, ch) = (img.width() / cols, img.height() / rows);
+    if o.strip_outline {
+        let k = (cw as f32 / o.w.max(1) as f32).max(ch as f32 / o.h.max(1) as f32);
+        strip_dark_edge(&mut img, (k * 0.6).round() as u32, o.alpha_threshold);
+    }
     let mut crops = Vec::new();
     for r in 0..rows {
         for c in 0..cols {
@@ -264,6 +338,7 @@ mod tests {
             pad: 1,
             coverage: 0.5,
             alpha_threshold: 128,
+            strip_outline: false,
         }
     }
 

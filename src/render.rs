@@ -166,17 +166,18 @@ const GLYPHS: &[(char, [u8; 5])] = &[
     ('7', [7, 1, 2, 2, 2]),
     ('8', [7, 5, 7, 5, 7]),
     ('9', [7, 5, 7, 1, 7]),
-    ('#', [5, 7, 5, 7, 5]),
+    ('#', [10, 31, 10, 31, 10]),
     ('x', [0, 5, 2, 5, 0]),
 ];
 
 pub fn draw_text(img: &mut RgbaImage, x: u32, y: u32, text: &str, s: u32, c: [u8; 4]) {
     let mut cx = x;
     for ch in text.chars() {
+        let gw: u32 = if ch == '#' { 5 } else { 3 };
         if let Some((_, g)) = GLYPHS.iter().find(|(k, _)| *k == ch) {
             for (gy, bits) in g.iter().enumerate() {
-                for gx in 0..3 {
-                    if bits & (4 >> gx) != 0 {
+                for gx in 0..gw {
+                    if bits & ((1 << (gw - 1)) >> gx) != 0 {
                         for yy in 0..s {
                             for xx in 0..s {
                                 let (px, py) = (cx + gx * s + xx, y + gy as u32 * s + yy);
@@ -189,7 +190,7 @@ pub fn draw_text(img: &mut RgbaImage, x: u32, y: u32, text: &str, s: u32, c: [u8
                 }
             }
         }
-        cx += 4 * s;
+        cx += (gw + 1) * s;
     }
 }
 

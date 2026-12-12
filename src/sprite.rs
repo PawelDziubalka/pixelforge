@@ -359,8 +359,10 @@ pub enum Op {
     /// Make the layer symmetric by copying one half mirrored: axis "x" (from "left" default or "right"), axis "y" (from "top" or "bottom").
     Symmetrize { axis: String, from: Option<String> },
     /// 1px outline around everything visible, written to layer "outline". c defaults to the darkest color. diagonal = 8-neighbourhood.
+    /// rim = lighter color for the outline on the lit side (top/left): separates dark sprites from the dark dungeon background.
     Outline {
         c: Option<String>,
+        rim: Option<String>,
         #[serde(default)]
         diagonal: bool,
         #[serde(default = "tru")]
@@ -451,11 +453,12 @@ fn mirror_points(x: i32, y: i32, w: i32, h: i32, mode: &str) -> Vec<(i32, i32)> 
 pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) -> Result<String> {
     let (w, h) = (sp.w as i32, sp.h as i32);
     match op {
-        Op::Outline { c, diagonal, all_frames } => {
+        Op::Outline { c, rim, diagonal, all_frames } => {
             let col = match c {
                 Some(c) => pal.resolve(c)?,
                 None => pal.darkest(),
             };
+            let rim = rim.as_deref().map(|r| pal.resolve(r)).transpose()?;
             let li = sp.ensure_layer(OUTLINE, false);
             let frames: Vec<usize> = if *all_frames { (0..sp.frames.len()).collect() } else { vec![frame] };
             let mut count = 0;
@@ -477,7 +480,16 @@ pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) ->
                             nx >= 0 && ny >= 0 && nx < w && ny < h && m[(ny * w + nx) as usize]
                         });
                         if hit {
-                            px[(y * w + x) as usize] = col;
+                            let at = |dx: i32, dy: i32| {
+                                let (nx, ny) = (x + dx, y + dy);
+                                nx >= 0 && ny >= 0 && nx < w && ny < h && m[(ny * w + nx) as usize]
+                            };
+                            // shape to the right/below => this pixel sits on the lit top/left side
+                            let lit = at(1, 0) || at(0, 1);
+                            px[(y * w + x) as usize] = match rim {
+                                Some(r) if lit => r,
+                                _ => col,
+                            };
                             count += 1;
                         }
                     }
@@ -714,7 +726,7 @@ mod tests {
         assert_eq!(px[2 * 8 + 1], pal.resolve("4").unwrap());
         assert_eq!(px[2 * 8 + 6], pal.resolve("4").unwrap()); // mirrored
         assert_eq!(px[3 * 8 + 5], pal.resolve("5").unwrap());
-        apply(&mut sp, &pal, 0, 0, &Op::Outline { c: None, diagonal: false, all_frames: true }).unwrap();
+        apply(&mut sp, &pal, 0, 0, &Op::Outline { c: None, rim: None, diagonal: false, all_frames: true }).unwrap();
         let li = sp.layer_index(OUTLINE).unwrap();
         assert_eq!(sp.frames[0].layers[li].px[1 * 8 + 1], pal.darkest());
     }
