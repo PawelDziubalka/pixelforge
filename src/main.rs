@@ -12,9 +12,10 @@ mod sprite;
 
 use base64::Engine;
 use rmcp::{
+    ErrorData, ServerHandler, ServiceExt,
     handler::server::{router::tool::ToolRouter, wrapper::Parameters},
     model::{CallToolResult, ContentBlock, ServerCapabilities, ServerConfig},
-    tool, tool_handler, tool_router, ErrorData, ServerHandler, ServiceExt,
+    tool, tool_handler, tool_router,
 };
 use std::sync::Arc;
 
@@ -30,7 +31,10 @@ fn res(r: anyhow::Result<core::Out>) -> Result<CallToolResult, ErrorData> {
         Ok(o) => {
             let mut v = vec![ContentBlock::text(o.text)];
             for png in o.images {
-                v.push(ContentBlock::image(base64::engine::general_purpose::STANDARD.encode(png), "image/png"));
+                v.push(ContentBlock::image(
+                    base64::engine::general_purpose::STANDARD.encode(png),
+                    "image/png",
+                ));
             }
             CallToolResult::success(v)
         }
@@ -41,7 +45,10 @@ fn res(r: anyhow::Result<core::Out>) -> Result<CallToolResult, ErrorData> {
 #[tool_router]
 impl Forge {
     fn new(core: core::Core) -> Self {
-        Forge { core: Arc::new(core), tool_router: Self::tool_router() }
+        Forge {
+            core: Arc::new(core),
+            tool_router: Self::tool_router(),
+        }
     }
 
     #[tool(description = "List palettes (builtin 'dungeon' + custom ones).")]
@@ -49,17 +56,26 @@ impl Forge {
         res(self.core.palette_list())
     }
 
-    #[tool(description = "Show a palette: char -> color name -> hex table and a swatch image. Use the chars in grid rows.")]
+    #[tool(
+        description = "Show a palette: char -> color name -> hex table and a swatch image. Use the chars in grid rows."
+    )]
     async fn palette_show(&self, Parameters(p): Parameters<core::PaletteShow>) -> Result<CallToolResult, ErrorData> {
         res(self.core.palette_show(p))
     }
 
-    #[tool(description = "Define or update a custom palette (optionally extending a base palette). Each color: {name, hex, char}.")]
-    async fn palette_define(&self, Parameters(p): Parameters<core::PaletteDefine>) -> Result<CallToolResult, ErrorData> {
+    #[tool(
+        description = "Define or update a custom palette (optionally extending a base palette). Each color: {name, hex, char}."
+    )]
+    async fn palette_define(
+        &self,
+        Parameters(p): Parameters<core::PaletteDefine>,
+    ) -> Result<CallToolResult, ErrorData> {
         res(self.core.palette_define(p))
     }
 
-    #[tool(description = "Create a new palette-indexed sprite (e.g. 16x16 icon, 24x24/32x32 monster, 32x32 tile). Optional live mirror x/y/xy, layers, anchor.")]
+    #[tool(
+        description = "Create a new palette-indexed sprite (e.g. 16x16 icon, 24x24/32x32 monster, 32x32 tile). Optional live mirror x/y/xy, layers, anchor."
+    )]
     async fn sprite_new(&self, Parameters(p): Parameters<core::SpriteNew>) -> Result<CallToolResult, ErrorData> {
         res(self.core.sprite_new(p))
     }
@@ -69,17 +85,23 @@ impl Forge {
         res(self.core.sprite_list())
     }
 
-    #[tool(description = "Draw on a sprite layer with a list of ops (grid rows of palette chars, px, line, rect, ellipse, fill, dither, clear, replace, shift, flip, symmetrize, outline, shadow). Returns a 6x preview on a dungeon background.")]
+    #[tool(
+        description = "Draw on a sprite layer with a list of ops (grid rows of palette chars, px, line, rect, ellipse, fill, dither, clear, replace, shift, flip, symmetrize, outline, shadow). Returns a 6x preview on a dungeon background."
+    )]
     async fn sprite_draw(&self, Parameters(p): Parameters<core::SpriteDraw>) -> Result<CallToolResult, ErrorData> {
         res(self.core.sprite_draw(p))
     }
 
-    #[tool(description = "Manage layers (same structure in every frame): list, add, remove, rename, show, hide, opacity, up, down, merge_down.")]
+    #[tool(
+        description = "Manage layers (same structure in every frame): list, add, remove, rename, show, hide, opacity, up, down, merge_down."
+    )]
     async fn sprite_layers(&self, Parameters(p): Parameters<core::SpriteLayers>) -> Result<CallToolResult, ErrorData> {
         res(self.core.sprite_layers(p))
     }
 
-    #[tool(description = "Manage animation frames: list, add (copy a frame), remove, flash (hit-flash copy in white/any color), duration, anim (name -> frame indices, e.g. idle/walk/attack/hit/open), anim_remove. Returns a frame strip preview.")]
+    #[tool(
+        description = "Manage animation frames: list, add (copy a frame), remove, flash (hit-flash copy in white/any color), duration, anim (name -> frame indices, e.g. idle/walk/attack/hit/open), anim_remove. Returns a frame strip preview."
+    )]
     async fn sprite_frames(&self, Parameters(p): Parameters<core::SpriteFrames>) -> Result<CallToolResult, ErrorData> {
         res(self.core.sprite_frames(p))
     }
@@ -89,17 +111,26 @@ impl Forge {
         res(self.core.sprite_meta(p))
     }
 
-    #[tool(description = "Zoomed nearest-neighbor preview: one frame, all frames (strip) or 3x3 tiling; backgrounds dungeon/checker/game/#hex; optional pixel grid.")]
-    async fn sprite_preview(&self, Parameters(p): Parameters<core::SpritePreview>) -> Result<CallToolResult, ErrorData> {
+    #[tool(
+        description = "Zoomed nearest-neighbor preview: one frame, all frames (strip) or 3x3 tiling; backgrounds dungeon/checker/game/#hex; optional pixel grid."
+    )]
+    async fn sprite_preview(
+        &self,
+        Parameters(p): Parameters<core::SpritePreview>,
+    ) -> Result<CallToolResult, ErrorData> {
         res(self.core.sprite_preview(p))
     }
 
-    #[tool(description = "Text dump of a frame (flattened or one layer) as rows of palette chars with coordinates - exact pixel state for precise edits.")]
+    #[tool(
+        description = "Text dump of a frame (flattened or one layer) as rows of palette chars with coordinates - exact pixel state for precise edits."
+    )]
     async fn sprite_show(&self, Parameters(p): Parameters<core::SpriteShow>) -> Result<CallToolResult, ErrorData> {
         res(self.core.sprite_show(p))
     }
 
-    #[tool(description = "Copy a sprite to a new name or path (.pf.json), optionally recoloring (variants, finalizing into the game's asset source folder).")]
+    #[tool(
+        description = "Copy a sprite to a new name or path (.pf.json), optionally recoloring (variants, finalizing into the game's asset source folder)."
+    )]
     async fn sprite_copy(&self, Parameters(p): Parameters<core::SpriteCopy>) -> Result<CallToolResult, ErrorData> {
         res(self.core.sprite_copy(p))
     }
@@ -109,13 +140,20 @@ impl Forge {
         res(self.core.sprite_delete(p))
     }
 
-    #[tool(description = "Import an external image (e.g. AI generated): remove flat background, trim, fit into w x h with block-majority downsampling, quantize to the palette (optional color subset / dithering / outline). cells=[cols,rows] splits a sheet into animation frames; into=<sprite> appends frames.")]
+    #[tool(
+        description = "Import an external image (e.g. AI generated): remove flat background, trim, fit into w x h with block-majority downsampling, quantize to the palette (optional color subset / dithering / outline). cells=[cols,rows] splits a sheet into animation frames; into=<sprite> appends frames."
+    )]
     async fn image_import(&self, Parameters(p): Parameters<core::ImageImport>) -> Result<CallToolResult, ErrorData> {
         res(self.core.image_import(p))
     }
 
-    #[tool(description = "Build a numbered comparison sheet (#1..#n) of sprites or raw images, with 1x/2x real-size strips; saves the PNG and returns it.")]
-    async fn sheet_variants(&self, Parameters(p): Parameters<core::SheetVariants>) -> Result<CallToolResult, ErrorData> {
+    #[tool(
+        description = "Build a numbered comparison sheet (#1..#n) of sprites or raw images, with 1x/2x real-size strips; saves the PNG and returns it."
+    )]
+    async fn sheet_variants(
+        &self,
+        Parameters(p): Parameters<core::SheetVariants>,
+    ) -> Result<CallToolResult, ErrorData> {
         res(self.core.sheet_variants(p))
     }
 
@@ -124,7 +162,9 @@ impl Forge {
         res(self.core.export_png(p))
     }
 
-    #[tool(description = "Pack sprites/PNGs (or whole folders) into <atlas>.png + <atlas>.json (TexturePacker hash format: frames, animations, durations, pivot) and merge them into the game manifest.")]
+    #[tool(
+        description = "Pack sprites/PNGs (or whole folders) into <atlas>.png + <atlas>.json (TexturePacker hash format: frames, animations, durations, pivot) and merge them into the game manifest."
+    )]
     async fn atlas_pack(&self, Parameters(p): Parameters<core::AtlasPack>) -> Result<CallToolResult, ErrorData> {
         res(self.core.atlas_pack(p))
     }
@@ -143,9 +183,15 @@ impl ServerHandler for Forge {
 }
 
 fn cli(core: core::Core, args: &[String]) -> anyhow::Result<()> {
-    let tool = args.first().ok_or_else(|| anyhow::anyhow!("usage: pixelforge call <tool> <json|@file>"))?;
+    let tool = args
+        .first()
+        .ok_or_else(|| anyhow::anyhow!("usage: pixelforge call <tool> <json|@file>"))?;
     let raw = args.get(1).cloned().unwrap_or_else(|| "{}".into());
-    let json = if let Some(f) = raw.strip_prefix('@') { std::fs::read_to_string(f)? } else { raw };
+    let json = if let Some(f) = raw.strip_prefix('@') {
+        std::fs::read_to_string(f)?
+    } else {
+        raw
+    };
     let out = core.dispatch(tool, serde_json::from_str(&json)?)?;
     println!("{}", out.text);
     for (i, png) in out.images.iter().enumerate() {

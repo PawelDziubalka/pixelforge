@@ -23,7 +23,10 @@ impl Config {
     /// Real environment first, then `.env` next to the executable (never the current directory, see module docs).
     pub fn load() -> Config {
         let mut vars = HashMap::new();
-        if let Some(text) = std::env::current_exe().ok().and_then(|e| std::fs::read_to_string(e.parent()?.join(".env")).ok()) {
+        if let Some(text) = std::env::current_exe()
+            .ok()
+            .and_then(|e| std::fs::read_to_string(e.parent()?.join(".env")).ok())
+        {
             vars.extend(parse_env(&text));
         }
         for (k, v) in std::env::vars() {
@@ -36,7 +39,9 @@ impl Config {
 
     #[cfg(test)]
     pub fn from_pairs(pairs: &[(&str, &str)]) -> Config {
-        Config { vars: pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect() }
+        Config {
+            vars: pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
+        }
     }
 
     pub fn get(&self, key: &str) -> Option<&str> {
@@ -45,12 +50,17 @@ impl Config {
 
     pub fn home(&self) -> PathBuf {
         self.get("PIXELFORGE_HOME").map(PathBuf::from).unwrap_or_else(|| {
-            std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir).join("pixelforge")
+            std::env::var_os("LOCALAPPDATA")
+                .map(PathBuf::from)
+                .unwrap_or_else(std::env::temp_dir)
+                .join("pixelforge")
         })
     }
 
     pub fn extra_roots(&self) -> Vec<PathBuf> {
-        self.get("PIXELFORGE_ROOTS").map(|s| std::env::split_paths(s).filter(|p| !p.as_os_str().is_empty()).collect()).unwrap_or_default()
+        self.get("PIXELFORGE_ROOTS")
+            .map(|s| std::env::split_paths(s).filter(|p| !p.as_os_str().is_empty()).collect())
+            .unwrap_or_default()
     }
 }
 
@@ -67,7 +77,11 @@ fn parse_env(text: &str) -> Vec<(String, String)> {
                 return None;
             }
             let v = v.trim();
-            let v = v.strip_prefix('"').and_then(|s| s.strip_suffix('"')).or_else(|| v.strip_prefix('\'').and_then(|s| s.strip_suffix('\''))).unwrap_or(v);
+            let v = v
+                .strip_prefix('"')
+                .and_then(|s| s.strip_suffix('"'))
+                .or_else(|| v.strip_prefix('\'').and_then(|s| s.strip_suffix('\'')))
+                .unwrap_or(v);
             Some((k.to_string(), v.to_string()))
         })
         .collect()
@@ -98,7 +112,11 @@ impl Roots {
     /// Resolved form of `p` (links and `..` gone) if it lies inside one of the roots; the file itself need not
     /// exist yet. Callers must use the returned path, never `p`, so later prefix checks see the real location.
     pub fn check(&self, p: &Path) -> Result<PathBuf> {
-        let abs = if p.is_absolute() { p.to_path_buf() } else { std::env::current_dir()?.join(p) };
+        let abs = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            std::env::current_dir()?.join(p)
+        };
         // canonicalize the longest existing prefix; the rest must be plain names
         let mut base = abs.as_path();
         while !base.exists() {
@@ -108,16 +126,27 @@ impl Roots {
             };
         }
         let rest = abs.strip_prefix(base).unwrap_or(Path::new(""));
-        if rest.components().any(|c| !matches!(c, Component::Normal(_) | Component::CurDir)) {
+        if rest
+            .components()
+            .any(|c| !matches!(c, Component::Normal(_) | Component::CurDir))
+        {
             bail!("path {} must not contain '..'", abs.display())
         }
         let canon = std::fs::canonicalize(base)?;
         // join("") would append a trailing separator and break reading an existing file
-        let real = if rest.as_os_str().is_empty() { canon } else { canon.join(rest) };
+        let real = if rest.as_os_str().is_empty() {
+            canon
+        } else {
+            canon.join(rest)
+        };
         if self.dirs.iter().any(|d| real.starts_with(d)) {
             Ok(simplify(&real))
         } else {
-            bail!("path {} is outside the allowed folders ({}); add its folder to PIXELFORGE_ROOTS", abs.display(), self.list())
+            bail!(
+                "path {} is outside the allowed folders ({}); add its folder to PIXELFORGE_ROOTS",
+                abs.display(),
+                self.list()
+            )
         }
     }
 }
@@ -132,7 +161,11 @@ fn display(p: &Path) -> String {
 pub fn simplify(p: &Path) -> PathBuf {
     let s = p.to_string_lossy();
     match s.strip_prefix(r"\\?\") {
-        Some(rest) if rest.len() >= 3 && rest.as_bytes()[0].is_ascii_alphabetic() && &rest.as_bytes()[1..3] == br":\" => PathBuf::from(rest),
+        Some(rest)
+            if rest.len() >= 3 && rest.as_bytes()[0].is_ascii_alphabetic() && &rest.as_bytes()[1..3] == br":\" =>
+        {
+            PathBuf::from(rest)
+        }
         _ => p.to_path_buf(),
     }
 }
@@ -144,7 +177,13 @@ mod tests {
     #[test]
     fn env_file_only_pixelforge_keys() {
         let v = parse_env("# c\nPIXELFORGE_HOME=\"C:/w\"\nexport PIXELFORGE_ROOTS='a;b'\nAPI_KEY=x\n\n");
-        assert_eq!(v, vec![("PIXELFORGE_HOME".into(), "C:/w".into()), ("PIXELFORGE_ROOTS".into(), "a;b".into())]);
+        assert_eq!(
+            v,
+            vec![
+                ("PIXELFORGE_HOME".into(), "C:/w".into()),
+                ("PIXELFORGE_ROOTS".into(), "a;b".into())
+            ]
+        );
     }
 
     #[test]
@@ -174,11 +213,22 @@ mod tests {
         assert!(r.check(&extra.join("a.png")).is_ok());
         assert!(r.check(&outside.join("a.png")).is_err());
         assert!(r.check(&home.join("..").join("outside").join("a.png")).is_err());
-        assert!(r.check(&home.join("nope").join("..").join("..").join("outside")).is_err());
+        assert!(
+            r.check(&home.join("nope").join("..").join("..").join("outside"))
+                .is_err()
+        );
         // resolved path comes back: no `..`, inside the canonical root
         let got = r.check(&home.join("..").join("extra").join("a.png")).unwrap();
-        assert!(!got.components().any(|c| c == Component::ParentDir), "{}", got.display());
-        assert!(got.starts_with(simplify(&std::fs::canonicalize(&extra).unwrap())), "{}", got.display());
+        assert!(
+            !got.components().any(|c| c == Component::ParentDir),
+            "{}",
+            got.display()
+        );
+        assert!(
+            got.starts_with(simplify(&std::fs::canonicalize(&extra).unwrap())),
+            "{}",
+            got.display()
+        );
         assert!(!got.to_string_lossy().starts_with(r"\\?\"));
         // an existing file stays a readable file after check
         std::fs::write(extra.join("f.txt"), "x").unwrap();

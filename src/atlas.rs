@@ -1,7 +1,7 @@
 //! Atlas packing (shelf packer) + TexturePacker-compatible JSON ("hash" format) + game manifest merge.
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use image::RgbaImage;
-use serde_json::{json, Map, Value};
+use serde_json::{Map, Value, json};
 use std::path::Path;
 
 pub struct Item {
@@ -23,12 +23,15 @@ pub struct AssetInfo {
     pub tags: Vec<String>,
 }
 
+/// Atlas width, height and the top-left position of each input rectangle.
+type Packing = (u32, u32, Vec<(u32, u32)>);
+
 /// Returns (atlas width, height, positions).
-pub fn pack(sizes: &[(u32, u32)], pad: u32, max: u32) -> Result<(u32, u32, Vec<(u32, u32)>)> {
+pub fn pack(sizes: &[(u32, u32)], pad: u32, max: u32) -> Result<Packing> {
     let mut order: Vec<usize> = (0..sizes.len()).collect();
     order.sort_by(|&a, &b| sizes[b].1.cmp(&sizes[a].1).then(sizes[b].0.cmp(&sizes[a].0)));
     let widest = sizes.iter().map(|s| s.0 + 2 * pad).max().unwrap_or(1);
-    let mut best: Option<(u64, u32, u32, Vec<(u32, u32)>)> = None;
+    let mut best: Option<(u64, Packing)> = None;
     let mut w = 32u32;
     while w <= max {
         if w >= widest {
@@ -51,16 +54,18 @@ pub fn pack(sizes: &[(u32, u32)], pad: u32, max: u32) -> Result<(u32, u32, Vec<(
                 // prefer smaller area, then squarer
                 let better = match &best {
                     None => true,
-                    Some((a, bw, bh, _)) => area < *a || (area == *a && w.abs_diff(h) < bw.abs_diff(*bh)),
+                    Some((a, (bw, bh, _))) => area < *a || (area == *a && w.abs_diff(h) < bw.abs_diff(*bh)),
                 };
                 if better {
-                    best = Some((area, w, h, pos));
+                    best = Some((area, (w, h, pos)));
                 }
             }
         }
         w *= 2;
     }
-    let Some((_, w, h, pos)) = best else { bail!("does not fit into {max}x{max}: split into several atlases") };
+    let Some((_, (w, h, pos))) = best else {
+        bail!("does not fit into {max}x{max}: split into several atlases")
+    };
     Ok((w, h, pos))
 }
 
@@ -100,20 +105,37 @@ pub fn build(atlas_name: &str, items: &[Item], assets: &[AssetInfo], pad: u32, m
 }
 
 /// Merge this atlas into the game manifest: replaces every asset previously owned by the atlas.
-pub fn update_manifest(path: &Path, atlas_name: &str, atlas_rel_dir: &str, assets: &[AssetInfo], items: &[Item]) -> Result<Value> {
+pub fn update_manifest(
+    path: &Path,
+    atlas_name: &str,
+    atlas_rel_dir: &str,
+    assets: &[AssetInfo],
+    items: &[Item],
+) -> Result<Value> {
     let mut m: Value = if path.exists() {
-        serde_json::from_str(&std::fs::read_to_string(path)?).with_context(|| format!("parsing manifest {}", path.display()))?
+        serde_json::from_str(&std::fs::read_to_string(path)?)
+            .with_context(|| format!("parsing manifest {}", path.display()))?
     } else {
         json!({"version": 1, "generator": "pixelforge", "atlases": {}, "assets": {}})
     };
-    let prefix = if atlas_rel_dir.is_empty() { String::new() } else { format!("{}/", atlas_rel_dir.trim_end_matches('/')) };
-    m["atlases"][atlas_name] = json!({"image": format!("{prefix}{atlas_name}.png"), "data": format!("{prefix}{atlas_name}.json")});
-    let assets_obj = m["assets"].as_object_mut().context("manifest 'assets' is not an object")?;
+    let prefix = if atlas_rel_dir.is_empty() {
+        String::new()
+    } else {
+        format!("{}/", atlas_rel_dir.trim_end_matches('/'))
+    };
+    m["atlases"][atlas_name] =
+        json!({"image": format!("{prefix}{atlas_name}.png"), "data": format!("{prefix}{atlas_name}.json")});
+    let assets_obj = m["assets"]
+        .as_object_mut()
+        .context("manifest 'assets' is not an object")?;
     assets_obj.retain(|_, v| v.get("atlas").and_then(|a| a.as_str()) != Some(atlas_name));
     for a in assets {
         let mut anims = Map::new();
         for (name, frames) in &a.anims {
-            let durations: Vec<u32> = frames.iter().map(|f| items.iter().find(|i| &i.frame == f).map_or(100, |i| i.duration_ms)).collect();
+            let durations: Vec<u32> = frames
+                .iter()
+                .map(|f| items.iter().find(|i| &i.frame == f).map_or(100, |i| i.duration_ms))
+                .collect();
             anims.insert(name.clone(), json!({"frames": frames, "durations": durations}));
         }
         assets_obj.insert(
