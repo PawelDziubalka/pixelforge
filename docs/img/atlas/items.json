@@ -1,0 +1,273 @@
+{
+  "animations": {
+    "torch/burn": [
+      "torch/0",
+      "torch/1",
+      "torch/2",
+      "torch/1"
+    ]
+  },
+  "frames": {
+    "arcane_flask": {
+      "duration": 120,
+      "frame": {
+        "h": 16,
+        "w": 16,
+        "x": 35,
+        "y": 35
+      },
+      "pivot": {
+        "x": 0.53125,
+        "y": 1.0
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 16,
+        "w": 16
+      },
+      "spriteSourceSize": {
+        "h": 16,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "trimmed": false
+    },
+    "blood_flask": {
+      "duration": 120,
+      "frame": {
+        "h": 16,
+        "w": 16,
+        "x": 18,
+        "y": 35
+      },
+      "pivot": {
+        "x": 0.53125,
+        "y": 1.0
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 16,
+        "w": 16
+      },
+      "spriteSourceSize": {
+        "h": 16,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "trimmed": false
+    },
+    "ice_flask": {
+      "duration": 120,
+      "frame": {
+        "h": 16,
+        "w": 16,
+        "x": 1,
+        "y": 52
+      },
+      "pivot": {
+        "x": 0.53125,
+        "y": 1.0
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 16,
+        "w": 16
+      },
+      "spriteSourceSize": {
+        "h": 16,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "trimmed": false
+    },
+    "poison_flask": {
+      "duration": 120,
+      "frame": {
+        "h": 16,
+        "w": 16,
+        "x": 1,
+        "y": 35
+      },
+      "pivot": {
+        "x": 0.53125,
+        "y": 1.0
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 16,
+        "w": 16
+      },
+      "spriteSourceSize": {
+        "h": 16,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "trimmed": false
+    },
+    "skull": {
+      "duration": 120,
+      "frame": {
+        "h": 16,
+        "w": 16,
+        "x": 18,
+        "y": 1
+      },
+      "pivot": {
+        "x": 0.53125,
+        "y": 1.0
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 16,
+        "w": 16
+      },
+      "spriteSourceSize": {
+        "h": 16,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "trimmed": false
+    },
+    "sword": {
+      "duration": 120,
+      "frame": {
+        "h": 16,
+        "w": 16,
+        "x": 1,
+        "y": 1
+      },
+      "pivot": {
+        "x": 0.53125,
+        "y": 1.0
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 16,
+        "w": 16
+      },
+      "spriteSourceSize": {
+        "h": 16,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "trimmed": false
+    },
+    "torch/0": {
+      "duration": 120,
+      "frame": {
+        "h": 16,
+        "w": 16,
+        "x": 35,
+        "y": 1
+      },
+      "pivot": {
+        "x": 0.53125,
+        "y": 1.0
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 16,
+        "w": 16
+      },
+      "spriteSourceSize": {
+        "h": 16,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "trimmed": false
+    },
+    "torch/1": {
+      "duration": 120,
+      "frame": {
+        "h": 16,
+        "w": 16,
+        "x": 1,
+        "y": 18
+      },
+      "pivot": {
+        "x": 0.53125,
+        "y": 1.0
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 16,
+        "w": 16
+      },
+      "spriteSourceSize": {
+        "h": 16,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "trimmed": false
+    },
+    "torch/2": {
+      "duration": 120,
+      "frame": {
+        "h": 16,
+        "w": 16,
+        "x": 18,
+        "y": 18
+      },
+      "pivot": {
+        "x": 0.53125,
+        "y": 1.0
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 16,
+        "w": 16
+      },
+      "spriteSourceSize": {
+        "h": 16,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "trimmed": false
+    },
+    "wall": {
+      "duration": 120,
+      "frame": {
+        "h": 16,
+        "w": 16,
+        "x": 35,
+        "y": 18
+      },
+      "pivot": {
+        "x": 0.53125,
+        "y": 1.0
+      },
+      "rotated": false,
+      "sourceSize": {
+        "h": 16,
+        "w": 16
+      },
+      "spriteSourceSize": {
+        "h": 16,
+        "w": 16,
+        "x": 0,
+        "y": 0
+      },
+      "trimmed": false
+    }
+  },
+  "meta": {
+    "app": "pixelforge",
+    "format": "RGBA8888",
+    "image": "items.png",
+    "scale": "1",
+    "size": {
+      "h": 69,
+      "w": 64
+    },
+    "version": "1"
+  }
+}
