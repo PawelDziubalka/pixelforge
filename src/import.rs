@@ -3,7 +3,7 @@
 use crate::color;
 use crate::palette::Pal;
 use crate::sprite::threshold;
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use image::RgbaImage;
 use std::collections::{HashMap, VecDeque};
 
@@ -40,7 +40,9 @@ pub struct Imported {
 }
 
 pub fn load(path: &str) -> Result<RgbaImage> {
-    Ok(image::open(path).with_context(|| format!("cannot open image {path}"))?.to_rgba8())
+    Ok(image::open(path)
+        .with_context(|| format!("cannot open image {path}"))?
+        .to_rgba8())
 }
 
 /// Make background pixels transparent. Returns the detected background color.
@@ -50,7 +52,11 @@ pub fn remove_bg(img: &mut RgbaImage, mode: &str, tol: f32, holes: bool) -> Resu
     }
     let (w, h) = (img.width() as i64, img.height() as i64);
     // already transparent around the edges? keep the alpha as is
-    let border: Vec<(u32, u32)> = (0..w).flat_map(|x| [(x, 0), (x, h - 1)]).chain((0..h).flat_map(|y| [(0, y), (w - 1, y)])).map(|(x, y)| (x as u32, y as u32)).collect();
+    let border: Vec<(u32, u32)> = (0..w)
+        .flat_map(|x| [(x, 0), (x, h - 1)])
+        .chain((0..h).flat_map(|y| [(0, y), (w - 1, y)]))
+        .map(|(x, y)| (x as u32, y as u32))
+        .collect();
     let transparent_border = border.iter().filter(|&&(x, y)| img.get_pixel(x, y)[3] < 128).count();
     if mode == "auto" && transparent_border * 2 > border.len() {
         return Ok(None);
@@ -65,8 +71,15 @@ pub fn remove_bg(img: &mut RgbaImage, mode: &str, tol: f32, holes: bool) -> Resu
                 e.1[k] += p[k] as u64;
             }
         }
-        let (_, (n, sum)) = buckets.into_iter().max_by_key(|(_, (n, _))| *n).context("empty image")?;
-        [(sum[0] / n as u64) as u8, (sum[1] / n as u64) as u8, (sum[2] / n as u64) as u8]
+        let (_, (n, sum)) = buckets
+            .into_iter()
+            .max_by_key(|(_, (n, _))| *n)
+            .context("empty image")?;
+        [
+            (sum[0] / n as u64) as u8,
+            (sum[1] / n as u64) as u8,
+            (sum[2] / n as u64) as u8,
+        ]
     } else if mode.starts_with('#') {
         let c = color::parse_hex(mode)?;
         [c[0], c[1], c[2]]
@@ -125,17 +138,38 @@ pub fn quantize_fit(src: &RgbaImage, pal: &Pal, o: &ImportOpts) -> Result<Import
     let inner_h = o.h.saturating_sub(2 * o.pad).max(1) as f32;
     let (sw, sh) = (src.width() as f32, src.height() as f32);
     let k = (sw / inner_w).max(sh / inner_h); // source pixels per target pixel
-    let (tw, th) = (((sw / k).round() as u32).clamp(1, o.w), ((sh / k).round() as u32).clamp(1, o.h));
+    let (tw, th) = (
+        ((sw / k).round() as u32).clamp(1, o.w),
+        ((sh / k).round() as u32).clamp(1, o.h),
+    );
     let ox = (o.w - tw) / 2;
-    let oy = if o.align == "bottom" { o.h - o.pad.min(o.h - th) - th } else { (o.h - th) / 2 };
+    let oy = if o.align == "bottom" {
+        o.h - o.pad.min(o.h - th) - th
+    } else {
+        (o.h - th) / 2
+    };
     let mut px = vec![0u8; (o.w * o.h) as usize];
     let mut cache: HashMap<[u8; 3], u8> = HashMap::new();
-    let mut q = |rgb: [u8; 3]| *cache.entry(rgb).or_insert_with(|| pal.nearest(color::oklab(rgb), &o.allowed));
+    let mut q = |rgb: [u8; 3]| {
+        *cache
+            .entry(rgb)
+            .or_insert_with(|| pal.nearest(color::oklab(rgb), &o.allowed))
+    };
     let mut used: HashMap<u8, u32> = HashMap::new();
     for ty in 0..th {
         for tx in 0..tw {
-            let (x0, x1) = ((tx as f32 * k) as u32, (((tx + 1) as f32 * k).ceil() as u32).min(src.width()).max((tx as f32 * k) as u32 + 1));
-            let (y0, y1) = ((ty as f32 * k) as u32, (((ty + 1) as f32 * k).ceil() as u32).min(src.height()).max((ty as f32 * k) as u32 + 1));
+            let (x0, x1) = (
+                (tx as f32 * k) as u32,
+                (((tx + 1) as f32 * k).ceil() as u32)
+                    .min(src.width())
+                    .max((tx as f32 * k) as u32 + 1),
+            );
+            let (y0, y1) = (
+                (ty as f32 * k) as u32,
+                (((ty + 1) as f32 * k).ceil() as u32)
+                    .min(src.height())
+                    .max((ty as f32 * k) as u32 + 1),
+            );
             let mut opaque: Vec<[u8; 3]> = Vec::new();
             let mut total = 0u32;
             for y in y0..y1.min(src.height()) {
@@ -153,7 +187,9 @@ pub fn quantize_fit(src: &RgbaImage, pal: &Pal, o: &ImportOpts) -> Result<Import
             let (gx, gy) = ((ox + tx) as i32, (oy + ty) as i32);
             let avg = {
                 let n = opaque.len() as u32;
-                let s = opaque.iter().fold([0u32; 3], |a, c| [a[0] + c[0] as u32, a[1] + c[1] as u32, a[2] + c[2] as u32]);
+                let s = opaque.iter().fold([0u32; 3], |a, c| {
+                    [a[0] + c[0] as u32, a[1] + c[1] as u32, a[2] + c[2] as u32]
+                });
                 [(s[0] / n) as u8, (s[1] / n) as u8, (s[2] / n) as u8]
             };
             let idx = match o.method.as_str() {
@@ -171,19 +207,29 @@ pub fn quantize_fit(src: &RgbaImage, pal: &Pal, o: &ImportOpts) -> Result<Import
                         ties[0]
                     } else {
                         let al = color::oklab(avg);
-                        *ties.iter().min_by(|&&a, &&b| color::d2(pal.lab_of(a), al).total_cmp(&color::d2(pal.lab_of(b), al))).unwrap()
+                        *ties
+                            .iter()
+                            .min_by(|&&a, &&b| color::d2(pal.lab_of(a), al).total_cmp(&color::d2(pal.lab_of(b), al)))
+                            .unwrap()
                     }
                 }
                 m => {
                     let c = if m == "nearest" {
-                        let p = src.get_pixel(((x0 + x1) / 2).min(src.width() - 1), ((y0 + y1) / 2).min(src.height() - 1));
+                        let p = src.get_pixel(
+                            ((x0 + x1) / 2).min(src.width() - 1),
+                            ((y0 + y1) / 2).min(src.height() - 1),
+                        );
                         [p[0], p[1], p[2]]
                     } else {
                         avg
                     };
                     if o.dither > 0.0 {
                         let (a, b, t) = pal.nearest2(color::oklab(c), &o.allowed);
-                        if t * o.dither * 2.0 > threshold("bayer4", gx, gy) { b } else { a }
+                        if t * o.dither * 2.0 > threshold("bayer4", gx, gy) {
+                            b
+                        } else {
+                            a
+                        }
                     } else {
                         q(c)
                     }
@@ -194,7 +240,7 @@ pub fn quantize_fit(src: &RgbaImage, pal: &Pal, o: &ImportOpts) -> Result<Import
         }
     }
     let mut top: Vec<(u8, u32)> = used.into_iter().collect();
-    top.sort_by(|a, b| b.1.cmp(&a.1));
+    top.sort_by_key(|a| std::cmp::Reverse(a.1));
     let report = format!(
         "fit {}x{} source px -> {tw}x{th} art in {}x{} canvas ({:.1} src px per pixel), {} colors: {}",
         src.width(),
@@ -203,7 +249,11 @@ pub fn quantize_fit(src: &RgbaImage, pal: &Pal, o: &ImportOpts) -> Result<Import
         o.h,
         k,
         top.len(),
-        top.iter().take(12).map(|(i, n)| format!("{}:{}({n})", pal.char_of(*i), pal.name_of(*i))).collect::<Vec<_>>().join(" ")
+        top.iter()
+            .take(12)
+            .map(|(i, n)| format!("{}:{}({n})", pal.char_of(*i), pal.name_of(*i)))
+            .collect::<Vec<_>>()
+            .join(" ")
     );
     Ok(Imported { px, report })
 }
@@ -266,13 +316,18 @@ pub fn strip_dark_edge(img: &mut RgbaImage, band: u32, thr: u8) -> u32 {
 pub fn import_image(img: RgbaImage, pal: &Pal, o: &ImportOpts) -> Result<Imported> {
     let mut img = img;
     let key = remove_bg(&mut img, &o.bg, o.tol, o.holes)?;
-    let mut img = if o.trim { trim(&img, o.alpha_threshold).context("image is empty after background removal (lower tol or use bg:none)")? } else { img };
+    let mut img = if o.trim {
+        trim(&img, o.alpha_threshold).context("image is empty after background removal (lower tol or use bg:none)")?
+    } else {
+        img
+    };
     let mut stripped = 0;
     if o.strip_outline {
         let band = (src_per_px(&img, o) * 0.6).round() as u32;
         stripped = strip_dark_edge(&mut img, band, o.alpha_threshold);
         if o.trim {
-            img = trim(&img, o.alpha_threshold).context("image is empty after stripping the outline (strip_outline: false)")?;
+            img = trim(&img, o.alpha_threshold)
+                .context("image is empty after stripping the outline (strip_outline: false)")?;
         }
     }
     let mut r = quantize_fit(&img, pal, o)?;
@@ -280,7 +335,11 @@ pub fn import_image(img: RgbaImage, pal: &Pal, o: &ImportOpts) -> Result<Importe
         r.report = format!("source outline stripped ({stripped} px), {}", r.report);
     }
     if let Some(k) = key {
-        r.report = format!("bg removed (key {}), {}", color::to_hex([k[0], k[1], k[2], 255]), r.report);
+        r.report = format!(
+            "bg removed (key {}), {}",
+            color::to_hex([k[0], k[1], k[2], 255]),
+            r.report
+        );
     }
     Ok(r)
 }
@@ -299,7 +358,11 @@ pub fn import_cells(img: RgbaImage, cols: u32, rows: u32, pal: &Pal, o: &ImportO
     for r in 0..rows {
         for c in 0..cols {
             let cell = image::imageops::crop_imm(&img, c * cw, r * ch, cw, ch).to_image();
-            crops.push(if o.trim { trim(&cell, o.alpha_threshold).unwrap_or(cell) } else { cell });
+            crops.push(if o.trim {
+                trim(&cell, o.alpha_threshold).unwrap_or(cell)
+            } else {
+                cell
+            });
         }
     }
     // common box = max trimmed size, each cell padded (bottom-center) into it
@@ -309,7 +372,11 @@ pub fn import_cells(img: RgbaImage, cols: u32, rows: u32, pal: &Pal, o: &ImportO
     for c in crops {
         let mut boxed = RgbaImage::new(bw, bh);
         let x = (bw - c.width()) / 2;
-        let y = if o.align == "bottom" { bh - c.height() } else { (bh - c.height()) / 2 };
+        let y = if o.align == "bottom" {
+            bh - c.height()
+        } else {
+            (bh - c.height()) / 2
+        };
         image::imageops::overlay(&mut boxed, &c, x as i64, y as i64);
         let mut oo = o.clone();
         oo.bg = "none".into();
@@ -321,7 +388,7 @@ pub fn import_cells(img: RgbaImage, cols: u32, rows: u32, pal: &Pal, o: &ImportO
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::palette::{dungeon, Pal};
+    use crate::palette::{Pal, dungeon};
 
     fn opts(w: u32, h: u32) -> ImportOpts {
         ImportOpts {

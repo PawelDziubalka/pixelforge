@@ -5,7 +5,7 @@ use crate::import::{self, ImportOpts};
 use crate::palette::{self, PColor, Pal, Palette};
 use crate::render::{self, PreviewOpts, SheetItem};
 use crate::sprite::{self, Op, Sprite};
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use schemars::JsonSchema;
 use serde::Deserialize;
 use serde_json::Value;
@@ -18,7 +18,10 @@ pub struct Out {
 
 impl Out {
     fn text(t: impl Into<String>) -> Out {
-        Out { text: t.into(), images: vec![] }
+        Out {
+            text: t.into(),
+            images: vec![],
+        }
     }
     fn img(mut self, png: Vec<u8>) -> Out {
         self.images.push(png);
@@ -300,7 +303,10 @@ pub struct Core {
 }
 
 fn name_from_path(p: &Path) -> String {
-    let f = p.file_name().map(|s| s.to_string_lossy().to_string()).unwrap_or_default();
+    let f = p
+        .file_name()
+        .map(|s| s.to_string_lossy().to_string())
+        .unwrap_or_default();
     f.trim_end_matches(".json").trim_end_matches(".pf").to_string()
 }
 
@@ -335,7 +341,11 @@ impl Core {
     /// Output file or folder: relative to `<work dir>/out`, or absolute inside the allowed folders.
     fn out_path(&self, s: &str) -> Result<PathBuf> {
         let p = PathBuf::from(s);
-        self.roots.check(&if p.is_absolute() { p } else { self.home.join("out").join(p) })
+        self.roots.check(&if p.is_absolute() {
+            p
+        } else {
+            self.home.join("out").join(p)
+        })
     }
 
     /// Input file or folder (images, atlas sources) inside the allowed folders.
@@ -362,7 +372,14 @@ impl Core {
         let anims = if sp.anims.is_empty() {
             String::new()
         } else {
-            format!(" anims={{{}}}", sp.anims.iter().map(|(k, v)| format!("{k}:{v:?}")).collect::<Vec<_>>().join(", "))
+            format!(
+                " anims={{{}}}",
+                sp.anims
+                    .iter()
+                    .map(|(k, v)| format!("{k}:{v:?}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            )
         };
         format!(
             "{} {}x{} palette={} mirror={} anchor={:?} frames={} layers=[{}]{}",
@@ -382,14 +399,28 @@ impl Core {
 
     pub fn palette_list(&self) -> Result<Out> {
         let l = palette::list(&self.home);
-        Ok(Out::text(l.iter().map(|(n, c, b)| format!("{n} ({c} colors{})", if *b { ", builtin" } else { "" })).collect::<Vec<_>>().join("\n")))
+        Ok(Out::text(
+            l.iter()
+                .map(|(n, c, b)| format!("{n} ({c} colors{})", if *b { ", builtin" } else { "" }))
+                .collect::<Vec<_>>()
+                .join("\n"),
+        ))
     }
 
     pub fn palette_show(&self, p: PaletteShow) -> Result<Out> {
         let pal = self.pal(&p.name)?;
-        let mut t = format!("palette {} - {}\n'.' = transparent, '_' = keep (grid op)\n", pal.def.name, pal.def.description);
+        let mut t = format!(
+            "palette {} - {}\n'.' = transparent, '_' = keep (grid op)\n",
+            pal.def.name, pal.def.description
+        );
         for (i, c) in pal.def.colors.iter().enumerate() {
-            t.push_str(&format!("{}  {:<14} {}{}", c.ch, c.name, c.hex, if i % 2 == 1 { "\n" } else { "    " }));
+            t.push_str(&format!(
+                "{}  {:<14} {}{}",
+                c.ch,
+                c.name,
+                c.hex,
+                if i % 2 == 1 { "\n" } else { "    " }
+            ));
         }
         Ok(Out::text(t).img(render::png(&render::swatch(&pal), false)?))
     }
@@ -397,7 +428,11 @@ impl Core {
     pub fn palette_define(&self, p: PaletteDefine) -> Result<Out> {
         palette::check_name(&p.name)?;
         if palette::builtin().iter().any(|b| b.name == p.name) {
-            bail!("'{}' is a builtin palette; pick another name (use base: \"{}\" to extend it)", p.name, p.name)
+            bail!(
+                "'{}' is a builtin palette; pick another name (use base: \"{}\" to extend it)",
+                p.name,
+                p.name
+            )
         }
         let mut colors: Vec<PColor> = match &p.base {
             Some(b) => self.pal(b)?.def.colors,
@@ -410,11 +445,21 @@ impl Core {
                 colors.push(c);
             }
         }
-        let def = Palette { name: p.name.clone(), description: p.description, colors };
+        let def = Palette {
+            name: p.name.clone(),
+            description: p.description,
+            colors,
+        };
         let pal = Pal::new(def.clone())?;
         let path = self.home.join("palettes").join(format!("{}.json", p.name));
         std::fs::write(&path, serde_json::to_string_pretty(&def)?)?;
-        Ok(Out::text(format!("saved palette {} ({} colors) to {}", p.name, pal.n() - 1, path.display())).img(render::png(&render::swatch(&pal), false)?))
+        Ok(Out::text(format!(
+            "saved palette {} ({} colors) to {}",
+            p.name,
+            pal.n() - 1,
+            path.display()
+        ))
+        .img(render::png(&render::swatch(&pal), false)?))
     }
 
     // ---------- sprites ----------
@@ -425,7 +470,10 @@ impl Core {
         }
         let path = self.sprite_path(&p.name)?;
         if path.exists() && !p.overwrite {
-            bail!("sprite '{}' exists (overwrite: true to replace, or sprite_copy)", p.name)
+            bail!(
+                "sprite '{}' exists (overwrite: true to replace, or sprite_copy)",
+                p.name
+            )
         }
         let pal = self.pal(&p.palette)?;
         let mut sp = Sprite::new(&name_from_path(&path), p.w, p.h, &p.palette, &p.layers);
@@ -438,7 +486,11 @@ impl Core {
         }
         sp.notes = p.notes;
         sp.write(&path, &pal)?;
-        Ok(Out::text(format!("created {} at {}", Self::summary(&sp), path.display())))
+        Ok(Out::text(format!(
+            "created {} at {}",
+            Self::summary(&sp),
+            path.display()
+        )))
     }
 
     pub fn sprite_list(&self) -> Result<Out> {
@@ -450,12 +502,19 @@ impl Core {
             if !path.to_string_lossy().ends_with(".pf.json") {
                 continue;
             }
-            match sprite::read_palette_name(&path).and_then(|pn| self.pal(&pn)).and_then(|pal| Sprite::read(&path, &pal)) {
+            match sprite::read_palette_name(&path)
+                .and_then(|pn| self.pal(&pn))
+                .and_then(|pal| Sprite::read(&path, &pal))
+            {
                 Ok(sp) => lines.push(Self::summary(&sp)),
                 Err(err) => lines.push(format!("{} (unreadable: {err})", path.display())),
             }
         }
-        Ok(Out::text(if lines.is_empty() { format!("no sprites in {}", self.home.join("sprites").display()) } else { lines.join("\n") }))
+        Ok(Out::text(if lines.is_empty() {
+            format!("no sprites in {}", self.home.join("sprites").display())
+        } else {
+            lines.join("\n")
+        }))
     }
 
     pub fn sprite_draw(&self, p: SpriteDraw) -> Result<Out> {
@@ -478,9 +537,19 @@ impl Core {
             log.push(sprite::apply(&mut sp, &pal, p.frame, li, op).with_context(|| format!("op #{i}"))?);
         }
         sp.write(&path, &pal)?;
-        let mut out = Out::text(format!("{} | frame {} layer '{}' | {}", Self::summary(&sp), p.frame, layer_name, log.join("; ")));
+        let mut out = Out::text(format!(
+            "{} | frame {} layer '{}' | {}",
+            Self::summary(&sp),
+            p.frame,
+            layer_name,
+            log.join("; ")
+        ));
         if p.preview {
-            let o = PreviewOpts { scale: p.scale, bg: p.bg.unwrap_or_else(|| "dungeon".into()), ..Default::default() };
+            let o = PreviewOpts {
+                scale: p.scale,
+                bg: p.bg.unwrap_or_else(|| "dungeon".into()),
+                ..Default::default()
+            };
             out = out.img(self.preview_png(&sp, &pal, &[p.frame], &o)?);
         }
         Ok(out)
@@ -530,7 +599,22 @@ impl Core {
             }
         }
         sp.write(&path, &pal)?;
-        let detail: Vec<String> = sp.frames[0].layers.iter().map(|l| format!("{}{}{}", l.name, if l.visible { "" } else { " (hidden)" }, if l.opacity < 255 { format!(" opacity {}", l.opacity) } else { String::new() })).collect();
+        let detail: Vec<String> = sp.frames[0]
+            .layers
+            .iter()
+            .map(|l| {
+                format!(
+                    "{}{}{}",
+                    l.name,
+                    if l.visible { "" } else { " (hidden)" },
+                    if l.opacity < 255 {
+                        format!(" opacity {}", l.opacity)
+                    } else {
+                        String::new()
+                    }
+                )
+            })
+            .collect();
         Ok(Out::text(format!("layers bottom->top: {}", detail.join(" | "))))
     }
 
@@ -546,7 +630,13 @@ impl Core {
                     bail!("from {from} out of range")
                 }
                 let mut fr = sp.frames[from].clone();
-                fr.name = p.name.clone().unwrap_or_else(|| if p.action == "flash" { "hit".into() } else { n.to_string() });
+                fr.name = p.name.clone().unwrap_or_else(|| {
+                    if p.action == "flash" {
+                        "hit".into()
+                    } else {
+                        n.to_string()
+                    }
+                });
                 if let Some(d) = p.duration_ms {
                     fr.duration_ms = d;
                 }
@@ -588,7 +678,10 @@ impl Core {
                 }
             }
             "anim" => {
-                let a = p.anim.clone().context("anim needs 'anim' name (idle, walk, attack, hit, open...)")?;
+                let a = p
+                    .anim
+                    .clone()
+                    .context("anim needs 'anim' name (idle, walk, attack, hit, open...)")?;
                 let fs = p.frames.clone().context("anim needs 'frames'")?;
                 if let Some(bad) = fs.iter().find(|&&i| i >= n) {
                     bail!("frame {bad} out of range")
@@ -602,7 +695,12 @@ impl Core {
             a => bail!("unknown action '{a}'"),
         }
         sp.write(&path, &pal)?;
-        let list: Vec<String> = sp.frames.iter().enumerate().map(|(i, f)| format!("{i}:{}({}ms)", f.name, f.duration_ms)).collect();
+        let list: Vec<String> = sp
+            .frames
+            .iter()
+            .enumerate()
+            .map(|(i, f)| format!("{i}:{}({}ms)", f.name, f.duration_ms))
+            .collect();
         let mut out = Out::text(format!("{} | frames {}", Self::summary(&sp), list.join(" ")));
         if p.preview {
             if show.is_empty() {
@@ -631,8 +729,18 @@ impl Core {
 
     pub fn sprite_preview(&self, p: SpritePreview) -> Result<Out> {
         let (sp, pal, _) = self.load(&p.sprite)?;
-        let frames: Vec<usize> = if p.all_frames { (0..sp.frames.len()).collect() } else { vec![p.frame.unwrap_or(0).min(sp.frames.len() - 1)] };
-        let o = PreviewOpts { scale: p.scale, bg: p.bg.unwrap_or_else(|| "dungeon".into()), tile: p.tile, grid: p.grid, margin: 2 };
+        let frames: Vec<usize> = if p.all_frames {
+            (0..sp.frames.len()).collect()
+        } else {
+            vec![p.frame.unwrap_or(0).min(sp.frames.len() - 1)]
+        };
+        let o = PreviewOpts {
+            scale: p.scale,
+            bg: p.bg.unwrap_or_else(|| "dungeon".into()),
+            tile: p.tile,
+            grid: p.grid,
+            margin: 2,
+        };
         let png = self.preview_png(&sp, &pal, &frames, &o)?;
         let mut text = Self::summary(&sp);
         if let Some(s) = p.save {
@@ -654,11 +762,28 @@ impl Core {
             None => ("flattened".to_string(), sp.flat(p.frame)),
         };
         let w = sp.w as usize;
-        let tens: String = (0..w).map(|x| if x % 10 == 0 { char::from_digit((x / 10 % 10) as u32, 10).unwrap() } else { ' ' }).collect();
+        let tens: String = (0..w)
+            .map(|x| {
+                if x % 10 == 0 {
+                    char::from_digit((x / 10 % 10) as u32, 10).unwrap()
+                } else {
+                    ' '
+                }
+            })
+            .collect();
         let ones: String = (0..w).map(|x| char::from_digit((x % 10) as u32, 10).unwrap()).collect();
-        let mut t = format!("{}\nfile {}\nframe {} {}:\n   {tens}\n   {ones}\n", Self::summary(&sp), path.display(), p.frame, label);
+        let mut t = format!(
+            "{}\nfile {}\nframe {} {}:\n   {tens}\n   {ones}\n",
+            Self::summary(&sp),
+            path.display(),
+            p.frame,
+            label
+        );
         for (y, row) in px.chunks(w).enumerate() {
-            t.push_str(&format!("{y:02} {}\n", row.iter().map(|&i| pal.char_of(i)).collect::<String>()));
+            t.push_str(&format!(
+                "{y:02} {}\n",
+                row.iter().map(|&i| pal.char_of(i)).collect::<String>()
+            ));
         }
         if !sp.notes.is_empty() {
             t.push_str(&format!("notes: {}\n", sp.notes));
@@ -687,7 +812,14 @@ impl Core {
         }
         sp.write(&to, &pal)?;
         let o = PreviewOpts::default();
-        Ok(Out::text(format!("copied to {} ({n} px recolored)", to.display())).img(self.preview_png(&sp, &pal, &[0], &o)?))
+        Ok(
+            Out::text(format!("copied to {} ({n} px recolored)", to.display())).img(self.preview_png(
+                &sp,
+                &pal,
+                &[0],
+                &o,
+            )?),
+        )
     }
 
     pub fn sprite_delete(&self, p: SpriteName) -> Result<Out> {
@@ -695,8 +827,14 @@ impl Core {
         // compare real locations: a lexical check would let `sprites/../../x` through
         let real = std::fs::canonicalize(&path).with_context(|| format!("sprite {} not found", path.display()))?;
         let sprites = std::fs::canonicalize(self.home.join("sprites"))?;
-        if !real.starts_with(&sprites) || !real.is_file() || !real.to_string_lossy().to_lowercase().ends_with(".pf.json") {
-            bail!("sprite_delete only removes .pf.json files in {}", config::simplify(&sprites).display())
+        if !real.starts_with(&sprites)
+            || !real.is_file()
+            || !real.to_string_lossy().to_lowercase().ends_with(".pf.json")
+        {
+            bail!(
+                "sprite_delete only removes .pf.json files in {}",
+                config::simplify(&sprites).display()
+            )
         }
         let path = config::simplify(&real);
         std::fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
@@ -722,11 +860,11 @@ impl Core {
             dither: p.dither,
             allowed: {
                 let mut a = pal.resolve_many(&p.colors)?;
-                if a.is_empty() {
-                    if let Some(oc) = &p.outline {
-                        let oc = pal.resolve(oc)?;
-                        a = (1..pal.n() as u8).filter(|&i| i != oc).collect();
-                    }
+                if a.is_empty()
+                    && let Some(oc) = &p.outline
+                {
+                    let oc = pal.resolve(oc)?;
+                    a = (1..pal.n() as u8).filter(|&i| i != oc).collect();
                 }
                 a
             },
@@ -764,24 +902,52 @@ impl Core {
         for (i, r) in results.iter().enumerate() {
             let mut fr = match sp.frames.last() {
                 Some(f) => f.clone(),
-                None => sprite::Frame { name: String::new(), duration_ms: 120, layers: vec![sprite::Layer { name: "base".into(), visible: true, opacity: 255, px: vec![] }] },
+                None => sprite::Frame {
+                    name: String::new(),
+                    duration_ms: 120,
+                    layers: vec![sprite::Layer {
+                        name: "base".into(),
+                        visible: true,
+                        opacity: 255,
+                        px: vec![],
+                    }],
+                },
             };
             fr.name = (first_new + i).to_string();
             for (li, l) in fr.layers.iter_mut().enumerate() {
-                l.px = if li == base_layer { r.px.clone() } else { vec![0; (p.w * p.h) as usize] };
+                l.px = if li == base_layer {
+                    r.px.clone()
+                } else {
+                    vec![0; (p.w * p.h) as usize]
+                };
             }
             sp.frames.push(fr);
         }
         let mut log = vec![];
         if let Some(c) = &p.outline {
-            log.push(sprite::apply(&mut sp, &pal, 0, 0, &Op::Outline { c: Some(c.clone()), rim: p.rim.clone(), diagonal: false, all_frames: true })?);
+            log.push(sprite::apply(
+                &mut sp,
+                &pal,
+                0,
+                0,
+                &Op::Outline {
+                    c: Some(c.clone()),
+                    rim: p.rim.clone(),
+                    diagonal: false,
+                    all_frames: true,
+                },
+            )?);
         }
         sp.write(&path, &pal)?;
         let frames: Vec<usize> = (first_new..sp.frames.len()).collect();
         let text = format!(
             "{} | {} | {}",
             Self::summary(&sp),
-            results.iter().map(|r| r.report.clone()).collect::<Vec<_>>().join(" || "),
+            results
+                .iter()
+                .map(|r| r.report.clone())
+                .collect::<Vec<_>>()
+                .join(" || "),
             log.join("; ")
         );
         Ok(Out::text(text).img(self.preview_png(&sp, &pal, &frames, &PreviewOpts::default())?))
@@ -796,7 +962,10 @@ impl Core {
         for (i, s) in p.items.iter().enumerate() {
             let lower = s.to_lowercase();
             if [".png", ".jpg", ".jpeg", ".webp"].iter().any(|e| lower.ends_with(e)) {
-                items.push(SheetItem { img: import::load(&self.in_path(s)?.to_string_lossy())?, pixel: false });
+                items.push(SheetItem {
+                    img: import::load(&self.in_path(s)?.to_string_lossy())?,
+                    pixel: false,
+                });
                 desc.push(format!("#{} {s}", i + 1));
             } else {
                 let (name, frame) = match s.rsplit_once('@') {
@@ -807,7 +976,14 @@ impl Core {
                 let img = render::composite(&sp, &pal, frame.min(sp.frames.len() - 1));
                 // small raw images (<=128px) still count as pixel art
                 items.push(SheetItem { img, pixel: true });
-                desc.push(format!("#{} {} ({}x{}, {})", i + 1, sp.name, sp.w, sp.h, path.display()));
+                desc.push(format!(
+                    "#{} {} ({}x{}, {})",
+                    i + 1,
+                    sp.name,
+                    sp.w,
+                    sp.h,
+                    path.display()
+                ));
             }
         }
         let img = render::sheet(&items, p.bg.as_deref().unwrap_or("dungeon"), p.tile, p.real_size);
@@ -822,7 +998,11 @@ impl Core {
 
     pub fn export_png(&self, p: ExportPng) -> Result<Out> {
         let (sp, pal, _) = self.load(&p.sprite)?;
-        let frames: Vec<usize> = if p.strip { (0..sp.frames.len()).collect() } else { vec![p.frame.unwrap_or(0).min(sp.frames.len() - 1)] };
+        let frames: Vec<usize> = if p.strip {
+            (0..sp.frames.len()).collect()
+        } else {
+            vec![p.frame.unwrap_or(0).min(sp.frames.len() - 1)]
+        };
         let mut img = image::RgbaImage::new(sp.w * frames.len() as u32, sp.h);
         for (k, &f) in frames.iter().enumerate() {
             image::imageops::replace(&mut img, &render::composite(&sp, &pal, f), (k as u32 * sp.w) as i64, 0);
@@ -834,7 +1014,13 @@ impl Core {
             std::fs::create_dir_all(d)?;
         }
         std::fs::write(&out, &png)?;
-        Ok(Out::text(format!("exported {}x{} PNG ({} bytes) to {}", img.width(), img.height(), png.len(), out.display())))
+        Ok(Out::text(format!(
+            "exported {}x{} PNG ({} bytes) to {}",
+            img.width(),
+            img.height(),
+            png.len(),
+            out.display()
+        )))
     }
 
     pub fn atlas_pack(&self, p: AtlasPack) -> Result<Out> {
@@ -845,12 +1031,20 @@ impl Core {
                 files.push(self.in_path(s)?);
                 continue;
             }
-            let pb = if lower.ends_with(".pf.json") || s.contains(['/', '\\']) { self.in_path(s)? } else { self.sprite_path(s)? };
+            let pb = if lower.ends_with(".pf.json") || s.contains(['/', '\\']) {
+                self.in_path(s)?
+            } else {
+                self.sprite_path(s)?
+            };
             if pb.is_dir() {
-                let mut v: Vec<PathBuf> = std::fs::read_dir(&pb)?.flatten().map(|e| e.path()).filter(|f| {
-                    let n = f.to_string_lossy().to_lowercase();
-                    n.ends_with(".pf.json") || n.ends_with(".png")
-                }).collect();
+                let mut v: Vec<PathBuf> = std::fs::read_dir(&pb)?
+                    .flatten()
+                    .map(|e| e.path())
+                    .filter(|f| {
+                        let n = f.to_string_lossy().to_lowercase();
+                        n.ends_with(".pf.json") || n.ends_with(".png")
+                    })
+                    .collect();
                 v.sort();
                 files.extend(v);
             } else {
@@ -867,22 +1061,60 @@ impl Core {
             if lower.ends_with(".png") {
                 let img = import::load(&f.to_string_lossy())?;
                 let asset = name_from_path(f).trim_end_matches(".png").to_string();
-                assets.push(atlas::AssetInfo { asset: asset.clone(), size: [img.width(), img.height()], anchor: [img.width() as i32 / 2, img.height() as i32 - 1], frames: vec![asset.clone()], anims: vec![], tags: vec![p.atlas.clone()] });
-                items.push(atlas::Item { asset: asset.clone(), frame: asset, anchor: [img.width() as i32 / 2, img.height() as i32 - 1], img, duration_ms: 100 });
+                assets.push(atlas::AssetInfo {
+                    asset: asset.clone(),
+                    size: [img.width(), img.height()],
+                    anchor: [img.width() as i32 / 2, img.height() as i32 - 1],
+                    frames: vec![asset.clone()],
+                    anims: vec![],
+                    tags: vec![p.atlas.clone()],
+                });
+                items.push(atlas::Item {
+                    asset: asset.clone(),
+                    frame: asset,
+                    anchor: [img.width() as i32 / 2, img.height() as i32 - 1],
+                    img,
+                    duration_ms: 100,
+                });
                 continue;
             }
             let pal = self.pal(&sprite::read_palette_name(f)?)?;
             let sp = Sprite::read(f, &pal)?;
             let single = sp.frames.len() == 1;
-            let names: Vec<String> = (0..sp.frames.len()).map(|i| if single { sp.name.clone() } else { format!("{}/{}", sp.name, i) }).collect();
+            let names: Vec<String> = (0..sp.frames.len())
+                .map(|i| {
+                    if single {
+                        sp.name.clone()
+                    } else {
+                        format!("{}/{}", sp.name, i)
+                    }
+                })
+                .collect();
             for (i, fr) in sp.frames.iter().enumerate() {
-                items.push(atlas::Item { asset: sp.name.clone(), frame: names[i].clone(), img: render::composite(&sp, &pal, i), duration_ms: fr.duration_ms, anchor: sp.anchor });
+                items.push(atlas::Item {
+                    asset: sp.name.clone(),
+                    frame: names[i].clone(),
+                    img: render::composite(&sp, &pal, i),
+                    duration_ms: fr.duration_ms,
+                    anchor: sp.anchor,
+                });
             }
-            let mut anims: Vec<(String, Vec<String>)> = sp.anims.iter().map(|(k, v)| (k.clone(), v.iter().map(|&i| names[i].clone()).collect())).collect();
+            let mut anims: Vec<(String, Vec<String>)> = sp
+                .anims
+                .iter()
+                .map(|(k, v)| (k.clone(), v.iter().map(|&i| names[i].clone()).collect()))
+                .collect();
             if anims.is_empty() && !single {
                 anims.push(("default".into(), names.clone()));
             }
-            assets.push(atlas::AssetInfo { asset: sp.name.clone(), size: [sp.w, sp.h], anchor: sp.anchor, frames: names, anims, tags: vec![p.atlas.clone()] });
+            assets.push(atlas::AssetInfo {
+                asset: sp.name.clone(),
+                size: [sp.w, sp.h],
+                anchor: sp.anchor,
+                frames: names,
+                anims,
+                tags: vec![p.atlas.clone()],
+            });
         }
         let mut seen = std::collections::HashSet::new();
         for a in &assets {
@@ -913,9 +1145,22 @@ impl Core {
             let mp = self.out_path(m)?;
             let rel = relative_dir(mp.parent().unwrap_or(Path::new(".")), &out_dir);
             let v: Value = atlas::update_manifest(&mp, &p.atlas, &rel, &assets, &items)?;
-            text.push_str(&format!("\nmanifest {} updated ({} assets total)", mp.display(), v["assets"].as_object().map_or(0, |o| o.len())));
+            text.push_str(&format!(
+                "\nmanifest {} updated ({} assets total)",
+                mp.display(),
+                v["assets"].as_object().map_or(0, |o| o.len())
+            ));
         }
-        let preview = render::preview_images(&[sheet], &PreviewOpts { scale: None, bg: "checker".into(), tile: false, grid: false, margin: 0 });
+        let preview = render::preview_images(
+            &[sheet],
+            &PreviewOpts {
+                scale: None,
+                bg: "checker".into(),
+                tile: false,
+                grid: false,
+                margin: 0,
+            },
+        );
         Ok(Out::text(text).img(render::png(&preview, false)?))
     }
 

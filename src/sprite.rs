@@ -1,6 +1,6 @@
 //! Sprite document: frames x layers of palette indices, stored as readable JSON rows of palette chars.
 use crate::palette::Pal;
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -90,10 +90,19 @@ pub fn read_palette_name(path: &Path) -> Result<String> {
 
 impl Sprite {
     pub fn new(name: &str, w: u32, h: u32, palette: &str, layers: &[String]) -> Sprite {
-        let names: Vec<String> = if layers.is_empty() { vec!["base".into()] } else { layers.to_vec() };
+        let names: Vec<String> = if layers.is_empty() {
+            vec!["base".into()]
+        } else {
+            layers.to_vec()
+        };
         let layers = names
             .into_iter()
-            .map(|n| Layer { name: n, visible: true, opacity: 255, px: vec![0; (w * h) as usize] })
+            .map(|n| Layer {
+                name: n,
+                visible: true,
+                opacity: 255,
+                px: vec![0; (w * h) as usize],
+            })
             .collect();
         Sprite {
             name: name.into(),
@@ -102,7 +111,11 @@ impl Sprite {
             palette: palette.into(),
             mirror: "none".into(),
             anchor: [w as i32 / 2, h as i32 - 1],
-            frames: vec![Frame { name: "0".into(), duration_ms: 120, layers }],
+            frames: vec![Frame {
+                name: "0".into(),
+                duration_ms: 120,
+                layers,
+            }],
             anims: BTreeMap::new(),
             notes: String::new(),
         }
@@ -122,14 +135,23 @@ impl Sprite {
                         if x >= w as usize {
                             break;
                         }
-                        px[y * w as usize + x] = pal
-                            .idx_of_char(ch)
-                            .with_context(|| format!("char '{ch}' not in palette '{}' (layer {})", pal.def.name, l.name))?;
+                        px[y * w as usize + x] = pal.idx_of_char(ch).with_context(|| {
+                            format!("char '{ch}' not in palette '{}' (layer {})", pal.def.name, l.name)
+                        })?;
                     }
                 }
-                layers.push(Layer { name: l.name, visible: l.visible, opacity: l.opacity, px });
+                layers.push(Layer {
+                    name: l.name,
+                    visible: l.visible,
+                    opacity: l.opacity,
+                    px,
+                });
             }
-            frames.push(Frame { name: fr.name, duration_ms: fr.duration_ms, layers });
+            frames.push(Frame {
+                name: fr.name,
+                duration_ms: fr.duration_ms,
+                layers,
+            });
         }
         if frames.is_empty() {
             bail!("sprite has no frames")
@@ -149,7 +171,9 @@ impl Sprite {
 
     pub fn write(&self, path: &Path, pal: &Pal) -> Result<()> {
         let rows = |px: &[u8]| -> Vec<String> {
-            px.chunks(self.w as usize).map(|r| r.iter().map(|&i| pal.char_of(i)).collect()).collect()
+            px.chunks(self.w as usize)
+                .map(|r| r.iter().map(|&i| pal.char_of(i)).collect())
+                .collect()
         };
         let f = SpriteFile {
             format: "pixelforge/1".into(),
@@ -170,7 +194,12 @@ impl Sprite {
                     layers: fr
                         .layers
                         .iter()
-                        .map(|l| LayerFile { name: l.name.clone(), visible: l.visible, opacity: l.opacity, rows: rows(&l.px) })
+                        .map(|l| LayerFile {
+                            name: l.name.clone(),
+                            visible: l.visible,
+                            opacity: l.opacity,
+                            rows: rows(&l.px),
+                        })
                         .collect(),
                 })
                 .collect(),
@@ -199,7 +228,10 @@ impl Sprite {
     /// Default drawing layer: the top-most layer that is not outline/shadow.
     pub fn default_layer(&self) -> usize {
         let ls = &self.frames[0].layers;
-        (0..ls.len()).rev().find(|&i| ls[i].name != OUTLINE && ls[i].name != SHADOW).unwrap_or(0)
+        (0..ls.len())
+            .rev()
+            .find(|&i| ls[i].name != OUTLINE && ls[i].name != SHADOW)
+            .unwrap_or(0)
     }
 
     /// Find or create a layer in every frame (keeps layer structure identical across frames).
@@ -209,18 +241,19 @@ impl Sprite {
         }
         let n = (self.w * self.h) as usize;
         for fr in &mut self.frames {
-            let l = Layer { name: name.into(), visible: true, opacity: 255, px: vec![0; n] };
+            let l = Layer {
+                name: name.into(),
+                visible: true,
+                opacity: 255,
+                px: vec![0; n],
+            };
             if at_bottom {
                 fr.layers.insert(0, l)
             } else {
                 fr.layers.push(l)
             }
         }
-        if at_bottom {
-            0
-        } else {
-            self.frames[0].layers.len() - 1
-        }
+        if at_bottom { 0 } else { self.frames[0].layers.len() - 1 }
     }
 
     /// Opaque union of visible layers (skipping the named ones).
@@ -301,7 +334,13 @@ pub enum Op {
     },
     /// Set single pixels: points = [[x,y],...]
     Px { c: String, points: Vec<[i32; 2]> },
-    Line { c: String, x0: i32, y0: i32, x1: i32, y1: i32 },
+    Line {
+        c: String,
+        x0: i32,
+        y0: i32,
+        x1: i32,
+        y1: i32,
+    },
     Rect {
         c: String,
         x: i32,
@@ -400,7 +439,10 @@ impl Buf<'_> {
 }
 
 pub fn ellipse_inside(x: i32, y: i32, cx: f32, cy: f32, rx: f32, ry: f32) -> bool {
-    let (dx, dy) = ((x as f32 + 0.5 - cx) / rx.max(0.01), (y as f32 + 0.5 - cy) / ry.max(0.01));
+    let (dx, dy) = (
+        (x as f32 + 0.5 - cx) / rx.max(0.01),
+        (y as f32 + 0.5 - cy) / ry.max(0.01),
+    );
     dx * dx + dy * dy <= 1.0 + 1e-4
 }
 
@@ -433,9 +475,27 @@ pub fn threshold(pattern: &str, x: i32, y: i32) -> f32 {
     let (ux, uy) = (x.rem_euclid(4) as usize, y.rem_euclid(4) as usize);
     match pattern {
         "bayer2" => (B2[uy % 2][ux % 2] as f32 + 0.5) / 4.0,
-        "checker" => if (x + y).rem_euclid(2) == 0 { 0.25 } else { 0.75 },
-        "hlines" => if y.rem_euclid(2) == 0 { 0.25 } else { 0.75 },
-        "vlines" => if x.rem_euclid(2) == 0 { 0.25 } else { 0.75 },
+        "checker" => {
+            if (x + y).rem_euclid(2) == 0 {
+                0.25
+            } else {
+                0.75
+            }
+        }
+        "hlines" => {
+            if y.rem_euclid(2) == 0 {
+                0.25
+            } else {
+                0.75
+            }
+        }
+        "vlines" => {
+            if x.rem_euclid(2) == 0 {
+                0.25
+            } else {
+                0.75
+            }
+        }
         _ => (B4[uy][ux] as f32 + 0.5) / 16.0,
     }
 }
@@ -453,14 +513,23 @@ fn mirror_points(x: i32, y: i32, w: i32, h: i32, mode: &str) -> Vec<(i32, i32)> 
 pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) -> Result<String> {
     let (w, h) = (sp.w as i32, sp.h as i32);
     match op {
-        Op::Outline { c, rim, diagonal, all_frames } => {
+        Op::Outline {
+            c,
+            rim,
+            diagonal,
+            all_frames,
+        } => {
             let col = match c {
                 Some(c) => pal.resolve(c)?,
                 None => pal.darkest(),
             };
             let rim = rim.as_deref().map(|r| pal.resolve(r)).transpose()?;
             let li = sp.ensure_layer(OUTLINE, false);
-            let frames: Vec<usize> = if *all_frames { (0..sp.frames.len()).collect() } else { vec![frame] };
+            let frames: Vec<usize> = if *all_frames {
+                (0..sp.frames.len()).collect()
+            } else {
+                vec![frame]
+            };
             let mut count = 0;
             for f in frames {
                 let m = sp.mask(f, &[OUTLINE, SHADOW]);
@@ -497,16 +566,29 @@ pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) ->
             }
             return Ok(format!("outline: {count} px in '{OUTLINE}' layer"));
         }
-        Op::Shadow { c, rx, ry, dy, opacity, all_frames } => {
+        Op::Shadow {
+            c,
+            rx,
+            ry,
+            dy,
+            opacity,
+            all_frames,
+        } => {
             let col = match c {
                 Some(c) => pal.resolve(c)?,
                 None => pal.darkest(),
             };
             let li = sp.ensure_layer(SHADOW, true);
-            let frames: Vec<usize> = if *all_frames { (0..sp.frames.len()).collect() } else { vec![frame] };
+            let frames: Vec<usize> = if *all_frames {
+                (0..sp.frames.len()).collect()
+            } else {
+                vec![frame]
+            };
             // shadow geometry from the first frame so it does not jitter in animations
             let m0 = sp.mask(frames[0], &[SHADOW, OUTLINE]);
-            let Some((x0, _y0, x1, y1)) = sp.bbox(&m0) else { bail!("shadow: sprite is empty") };
+            let Some((x0, _y0, x1, y1)) = sp.bbox(&m0) else {
+                bail!("shadow: sprite is empty")
+            };
             let cx = (x0 + x1 + 1) as f32 / 2.0;
             let rxv = rx.unwrap_or(((x1 - x0 + 1) as f32 * 0.42).max(2.0));
             let ryv = ry.unwrap_or((rxv * 0.32).max(1.0));
@@ -520,14 +602,22 @@ pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) ->
                     }
                 }
             }
-            return Ok(format!("shadow: ellipse c=({cx:.1},{cy:.1}) r=({rxv:.1},{ryv:.1}) opacity {opacity}"));
+            return Ok(format!(
+                "shadow: ellipse c=({cx:.1},{cy:.1}) r=({rxv:.1},{ryv:.1}) opacity {opacity}"
+            ));
         }
         _ => {}
     }
 
     let mirrorable = matches!(
         op,
-        Op::Grid { .. } | Op::Px { .. } | Op::Line { .. } | Op::Rect { .. } | Op::Ellipse { .. } | Op::Fill { .. } | Op::Dither { .. }
+        Op::Grid { .. }
+            | Op::Px { .. }
+            | Op::Line { .. }
+            | Op::Rect { .. }
+            | Op::Ellipse { .. }
+            | Op::Fill { .. }
+            | Op::Dither { .. }
     );
     let mode = sp.mirror.clone();
     let px = &mut sp.frames[frame].layers[layer].px;
@@ -541,7 +631,12 @@ pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) ->
                     if ch == '_' {
                         continue;
                     }
-                    let v = if ch == ' ' { 0 } else { pal.idx_of_char(ch).with_context(|| format!("grid row {dy}: char '{ch}' not in palette"))? };
+                    let v = if ch == ' ' {
+                        0
+                    } else {
+                        pal.idx_of_char(ch)
+                            .with_context(|| format!("grid row {dy}: char '{ch}' not in palette"))?
+                    };
                     b.set(x + dx as i32, y + dy as i32, v);
                     n += 1;
                 }
@@ -563,7 +658,14 @@ pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) ->
             }
             format!("line: {} px", pts.len())
         }
-        Op::Rect { c, x, y, w: rw, h: rh, fill } => {
+        Op::Rect {
+            c,
+            x,
+            y,
+            w: rw,
+            h: rh,
+            fill,
+        } => {
             let v = pal.resolve(c)?;
             for yy in *y..y + rh {
                 for xx in *x..x + rw {
@@ -574,7 +676,14 @@ pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) ->
             }
             "rect".into()
         }
-        Op::Ellipse { c, cx, cy, rx, ry, fill } => {
+        Op::Ellipse {
+            c,
+            cx,
+            cy,
+            rx,
+            ry,
+            fill,
+        } => {
             let v = pal.resolve(c)?;
             let ins = |x: i32, y: i32| ellipse_inside(x, y, *cx, *cy, *rx, *ry);
             for y in 0..h {
@@ -588,7 +697,9 @@ pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) ->
         }
         Op::Fill { c, x, y } => {
             let v = pal.resolve(c)?;
-            let Some(target) = b.get(*x, *y) else { bail!("fill: ({x},{y}) outside canvas") };
+            let Some(target) = b.get(*x, *y) else {
+                bail!("fill: ({x},{y}) outside canvas")
+            };
             let mut n = 0;
             if target != v {
                 let mut stack = vec![(*x, *y)];
@@ -602,7 +713,19 @@ pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) ->
             }
             format!("fill: {n} px")
         }
-        Op::Dither { c1, c2, x, y, w: dw, h: dh, level, level_to, direction, pattern, only_opaque } => {
+        Op::Dither {
+            c1,
+            c2,
+            x,
+            y,
+            w: dw,
+            h: dh,
+            level,
+            level_to,
+            direction,
+            pattern,
+            only_opaque,
+        } => {
             let keep1 = c1 == "_";
             let v1 = if keep1 { 0 } else { pal.resolve(c1)? };
             let v2 = pal.resolve(c2)?;
@@ -659,7 +782,11 @@ pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) ->
                         sx = sx.rem_euclid(w);
                         sy = sy.rem_euclid(h);
                     }
-                    let v = if sx >= 0 && sy >= 0 && sx < w && sy < h { old[(sy * w + sx) as usize] } else { 0 };
+                    let v = if sx >= 0 && sy >= 0 && sx < w && sy < h {
+                        old[(sy * w + sx) as usize]
+                    } else {
+                        0
+                    };
                     b.px[(y * w + x) as usize] = v;
                 }
             }
@@ -714,38 +841,105 @@ pub fn apply(sp: &mut Sprite, pal: &Pal, frame: usize, layer: usize, op: &Op) ->
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::palette::{dungeon, Pal};
+    use crate::palette::{Pal, dungeon};
 
     #[test]
     fn grid_mirror_outline() {
         let pal = Pal::new(dungeon()).unwrap();
         let mut sp = Sprite::new("t", 8, 8, "dungeon", &[]);
         sp.mirror = "x".into();
-        apply(&mut sp, &pal, 0, 0, &Op::Grid { x: 1, y: 2, rows: vec!["44".into(), "45".into()] }).unwrap();
+        apply(
+            &mut sp,
+            &pal,
+            0,
+            0,
+            &Op::Grid {
+                x: 1,
+                y: 2,
+                rows: vec!["44".into(), "45".into()],
+            },
+        )
+        .unwrap();
         let px = &sp.frames[0].layers[0].px;
         assert_eq!(px[2 * 8 + 1], pal.resolve("4").unwrap());
         assert_eq!(px[2 * 8 + 6], pal.resolve("4").unwrap()); // mirrored
         assert_eq!(px[3 * 8 + 5], pal.resolve("5").unwrap());
-        apply(&mut sp, &pal, 0, 0, &Op::Outline { c: None, rim: None, diagonal: false, all_frames: true }).unwrap();
+        apply(
+            &mut sp,
+            &pal,
+            0,
+            0,
+            &Op::Outline {
+                c: None,
+                rim: None,
+                diagonal: false,
+                all_frames: true,
+            },
+        )
+        .unwrap();
         let li = sp.layer_index(OUTLINE).unwrap();
-        assert_eq!(sp.frames[0].layers[li].px[1 * 8 + 1], pal.darkest());
+        assert_eq!(sp.frames[0].layers[li].px[8 + 1], pal.darkest());
     }
 
     #[test]
     fn fill_and_replace() {
         let pal = Pal::new(dungeon()).unwrap();
         let mut sp = Sprite::new("t", 4, 4, "dungeon", &[]);
-        apply(&mut sp, &pal, 0, 0, &Op::Fill { c: "v".into(), x: 0, y: 0 }).unwrap();
-        assert!(sp.frames[0].layers[0].px.iter().all(|&v| v == pal.resolve("v").unwrap()));
-        apply(&mut sp, &pal, 0, 0, &Op::Replace { from: "v".into(), to: "d".into() }).unwrap();
-        assert!(sp.frames[0].layers[0].px.iter().all(|&v| v == pal.resolve("d").unwrap()));
+        apply(
+            &mut sp,
+            &pal,
+            0,
+            0,
+            &Op::Fill {
+                c: "v".into(),
+                x: 0,
+                y: 0,
+            },
+        )
+        .unwrap();
+        assert!(
+            sp.frames[0].layers[0]
+                .px
+                .iter()
+                .all(|&v| v == pal.resolve("v").unwrap())
+        );
+        apply(
+            &mut sp,
+            &pal,
+            0,
+            0,
+            &Op::Replace {
+                from: "v".into(),
+                to: "d".into(),
+            },
+        )
+        .unwrap();
+        assert!(
+            sp.frames[0].layers[0]
+                .px
+                .iter()
+                .all(|&v| v == pal.resolve("d").unwrap())
+        );
     }
 
     #[test]
     fn roundtrip_file() {
         let pal = Pal::new(dungeon()).unwrap();
         let mut sp = Sprite::new("t", 5, 3, "dungeon", &["a".into(), "b".into()]);
-        apply(&mut sp, &pal, 0, 1, &Op::Line { c: "y".into(), x0: 0, y0: 0, x1: 4, y1: 2 }).unwrap();
+        apply(
+            &mut sp,
+            &pal,
+            0,
+            1,
+            &Op::Line {
+                c: "y".into(),
+                x0: 0,
+                y0: 0,
+                x1: 4,
+                y1: 2,
+            },
+        )
+        .unwrap();
         let dir = std::env::temp_dir().join("pixelforge_test_rt.pf.json");
         sp.write(&dir, &pal).unwrap();
         let back = Sprite::read(&dir, &pal).unwrap();

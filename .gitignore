@@ -4,3 +4,6 @@ target/
 
 # machine-specific config (paths); copy .env.example to .env
 .env
+
+# example work dir (examples/make_examples.py)
+examples/work/

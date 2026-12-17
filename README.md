@@ -1,5 +1,7 @@
 # pixelforge
 
+[![CI](https://github.com/PawelDziubalka/pixelforge/actions/workflows/ci.yml/badge.svg)](https://github.com/PawelDziubalka/pixelforge/actions/workflows/ci.yml)
+
 Small, fast, 100% local pixel-art tool for a dark fantasy HTML Canvas game — a single Rust binary that is both an
 **MCP server (stdio)** and a CLI.
 
@@ -12,6 +14,27 @@ Small, fast, 100% local pixel-art tool for a dark fantasy HTML Canvas game — a
   lightness-weighted block-majority downscale, OKLab palette quantization, optional dithering / color subset, sheet cells -> frames.
 - Output: zoomed previews returned as MCP images (dungeon / checker / game background, 3x3 tiling, frame strips, pixel grid),
   numbered variant sheets with 1x/2x real-size strips, crisp indexed PNGs, atlas PNG + TexturePacker-style JSON + game manifest merge.
+
+## Examples
+
+Everything below is drawn by [`examples/make_examples.py`](examples/make_examples.py) through the CLI (`pixelforge call`):
+16x16 sprites from palette-char rows, then `outline` (dark, with a lighter rim on the lit side) and `shadow`.
+CI regenerates the images and fails if they drift from the code.
+
+`sheet_variants`, numbered sheet with 1x/2x real-size strips:
+
+![sword, skull, poison flask, torch](docs/img/icons.png)
+
+`sprite_copy` with `recolor`: one flask, four potions (poison -> blood, arcane, ice):
+
+![potion variants](docs/img/variants.png)
+
+| `sprite_preview` with `all_frames` (animation `burn`) | `tile`: 3x3 seamless check | `grid`: pixel grid on checker |
+|---|---|---|
+| ![torch frames](docs/img/torch_frames.png) | ![wall tile](docs/img/wall_tiled.png) | ![flask on pixel grid](docs/img/flask_grid.png) |
+
+`atlas_pack` output for the game: [items.png](docs/img/atlas/items.png) + [items.json](docs/img/atlas/items.json)
+(TexturePacker-style frames, pivots, animations).
 
 ## Use
 
@@ -48,7 +71,10 @@ Tools: `palette_list`, `palette_show`, `palette_define`, `sprite_new`, `sprite_l
 ```
 cargo build --release   # pure Rust, no C toolchain needed
 cargo test
+python examples/make_examples.py   # regenerate docs/img after rendering changes
 ```
+
+CI (GitHub Actions): `cargo fmt --check`, `clippy -D warnings`, tests on Linux and Windows, and the example images.
 
 ## License
 

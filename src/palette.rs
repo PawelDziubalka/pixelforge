@@ -1,6 +1,6 @@
 //! Named palettes. Index 0 is always transparent ('.'); color i of the definition is index i+1.
 use crate::color::{self, Rgba};
-use anyhow::{bail, Context, Result};
+use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 
@@ -51,7 +51,10 @@ impl Pal {
                 _ => bail!("color '{}': char must be exactly one character", c.name),
             };
             if RESERVED.contains(&ch) {
-                bail!("color '{}': char '{ch}' is reserved ('.' transparent, '_' keep)", c.name)
+                bail!(
+                    "color '{}': char '{ch}' is reserved ('.' transparent, '_' keep)",
+                    c.name
+                )
             }
             if chars.contains(&ch) {
                 bail!("palette '{}': duplicate char '{ch}'", def.name)
@@ -111,7 +114,10 @@ impl Pal {
             if let Some(i) = self.idx_of_char(ch) {
                 return Ok(i);
             }
-            bail!("unknown color char '{ch}' in palette '{}' (see palette_show)", self.def.name)
+            bail!(
+                "unknown color char '{ch}' in palette '{}' (see palette_show)",
+                self.def.name
+            )
         }
         if t.starts_with('#') {
             let c = color::parse_hex(t)?;
@@ -120,14 +126,20 @@ impl Pal {
         if let Some(i) = self.def.colors.iter().position(|c| c.name.eq_ignore_ascii_case(t)) {
             return Ok(i as u8 + 1);
         }
-        bail!("unknown color '{t}' in palette '{}' (use a palette char, a color name or #hex)", self.def.name)
+        bail!(
+            "unknown color '{t}' in palette '{}' (use a palette char, a color name or #hex)",
+            self.def.name
+        )
     }
 
     pub fn resolve_many(&self, list: &[String]) -> Result<Vec<u8>> {
         let mut out = Vec::new();
         for s in list {
             // allow "3456" as a compact list of chars
-            if s.chars().count() > 1 && !s.starts_with('#') && self.def.colors.iter().all(|c| !c.name.eq_ignore_ascii_case(s)) {
+            if s.chars().count() > 1
+                && !s.starts_with('#')
+                && self.def.colors.iter().all(|c| !c.name.eq_ignore_ascii_case(s))
+            {
                 for ch in s.chars() {
                     out.push(self.resolve(&ch.to_string())?);
                 }
@@ -166,7 +178,11 @@ impl Pal {
 
     /// Nearest `a`, second nearest `b` and t = position of the color between a (0) and b (1).
     pub fn nearest2(&self, lab: [f32; 3], allowed: &[u8]) -> (u8, u8, f32) {
-        let all: Vec<u8> = if allowed.is_empty() { (1..self.n() as u8).collect() } else { allowed.to_vec() };
+        let all: Vec<u8> = if allowed.is_empty() {
+            (1..self.n() as u8).collect()
+        } else {
+            allowed.to_vec()
+        };
         let mut cand: Vec<(f32, u8)> = all.iter().map(|&i| (color::d2(lab, self.lab[i as usize]), i)).collect();
         cand.sort_by(|x, y| x.0.total_cmp(&y.0));
         let a = cand[0].1;
@@ -184,7 +200,11 @@ impl Pal {
 }
 
 fn c(name: &str, hex: &str, ch: char) -> PColor {
-    PColor { name: name.into(), hex: hex.into(), ch: ch.to_string() }
+    PColor {
+        name: name.into(),
+        hex: hex.into(),
+        ch: ch.to_string(),
+    }
 }
 
 /// Default dark fantasy palette: shadows, cold stone, bone, torch fire, gold, blood, rust/wood, poison, arcane, ice, moss.
@@ -257,10 +277,14 @@ pub fn load(home: &Path, name: &str) -> Result<Pal> {
     }
     let p = home.join("palettes").join(format!("{name}.json"));
     if p.exists() {
-        let def: Palette = serde_json::from_str(&std::fs::read_to_string(&p)?).with_context(|| format!("reading {}", p.display()))?;
+        let def: Palette =
+            serde_json::from_str(&std::fs::read_to_string(&p)?).with_context(|| format!("reading {}", p.display()))?;
         return Pal::new(def);
     }
-    bail!("palette '{name}' not found (builtin: dungeon; custom ones live in {})", home.join("palettes").display())
+    bail!(
+        "palette '{name}' not found (builtin: dungeon; custom ones live in {})",
+        home.join("palettes").display()
+    )
 }
 
 pub fn list(home: &Path) -> Vec<(String, usize, bool)> {
@@ -268,10 +292,12 @@ pub fn list(home: &Path) -> Vec<(String, usize, bool)> {
     if let Ok(rd) = std::fs::read_dir(home.join("palettes")) {
         for e in rd.flatten() {
             let path = e.path();
-            if path.extension().is_some_and(|x| x == "json") {
-                if let Ok(def) = std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|s| Ok(serde_json::from_str::<Palette>(&s)?)) {
-                    out.push((def.name, def.colors.len(), false));
-                }
+            if path.extension().is_some_and(|x| x == "json")
+                && let Ok(def) = std::fs::read_to_string(&path)
+                    .map_err(anyhow::Error::from)
+                    .and_then(|s| Ok(serde_json::from_str::<Palette>(&s)?))
+            {
+                out.push((def.name, def.colors.len(), false));
             }
         }
     }

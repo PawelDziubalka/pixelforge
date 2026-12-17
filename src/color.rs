@@ -1,5 +1,5 @@
 //! Color helpers: hex parsing and OKLab (perceptual distance for palette quantization).
-use anyhow::{bail, Result};
+use anyhow::{Result, bail};
 
 pub type Rgba = [u8; 4];
 

@@ -17,7 +17,12 @@ pub fn blend(dst: &mut Rgba<u8>, c: [u8; 4], a: u8) {
     let da = dst[3] as f32 / 255.0;
     let oa = sa + da * (1.0 - sa);
     let mix = |s: u8, d: u8| ((s as f32 * sa + d as f32 * da * (1.0 - sa)) / oa).round() as u8;
-    *dst = Rgba([mix(c[0], dst[0]), mix(c[1], dst[1]), mix(c[2], dst[2]), (oa * 255.0).round() as u8]);
+    *dst = Rgba([
+        mix(c[0], dst[0]),
+        mix(c[1], dst[1]),
+        mix(c[2], dst[2]),
+        (oa * 255.0).round() as u8,
+    ]);
 }
 
 pub fn composite(sp: &Sprite, pal: &Pal, frame: usize) -> RgbaImage {
@@ -68,7 +73,11 @@ pub fn background(w: u32, h: u32, kind: &str) -> RgbaImage {
     match kind {
         "transparent" | "none" => RgbaImage::new(w, h),
         "checker" => RgbaImage::from_fn(w, h, |x, y| {
-            if ((x / 2) + (y / 2)) % 2 == 0 { Rgba([0x2b, 0x2b, 0x33, 255]) } else { Rgba([0x3a, 0x3a, 0x44, 255]) }
+            if ((x / 2) + (y / 2)) % 2 == 0 {
+                Rgba([0x2b, 0x2b, 0x33, 255])
+            } else {
+                Rgba([0x3a, 0x3a, 0x44, 255])
+            }
         }),
         "game" => RgbaImage::from_pixel(w, h, Rgba([0x14, 0x17, 0x20, 255])),
         k if k.starts_with('#') => {
@@ -101,7 +110,13 @@ pub struct PreviewOpts {
 
 impl Default for PreviewOpts {
     fn default() -> Self {
-        PreviewOpts { scale: None, bg: "dungeon".into(), tile: false, grid: false, margin: 2 }
+        PreviewOpts {
+            scale: None,
+            bg: "dungeon".into(),
+            tile: false,
+            grid: false,
+            margin: 2,
+        }
     }
 }
 
@@ -211,7 +226,16 @@ pub fn sheet(items: &[SheetItem], bg: &str, tile: bool, real_size: bool) -> Rgba
             let (w, h) = (it.img.width(), it.img.height());
             let big = if tile { (w * 3, h * 3) } else { (w + 4, h + 4) };
             let s = (TARGET / big.0.max(big.1)).clamp(1, 12);
-            let zoom = preview_images(std::slice::from_ref(&it.img), &PreviewOpts { scale: Some(s), bg: bg.into(), tile, grid: false, margin: 2 });
+            let zoom = preview_images(
+                std::slice::from_ref(&it.img),
+                &PreviewOpts {
+                    scale: Some(s),
+                    bg: bg.into(),
+                    tile,
+                    grid: false,
+                    margin: 2,
+                },
+            );
             let small = if real_size {
                 let mut strip = background(w * 3 + 6, h * 2 + 2, bg);
                 over(&mut strip, &it.img, 1, (h / 2 + 1) as i64);
@@ -225,7 +249,12 @@ pub fn sheet(items: &[SheetItem], bg: &str, tile: bool, real_size: bool) -> Rgba
         } else {
             let (w, h) = (it.img.width() as f32, it.img.height() as f32);
             let k = (TARGET as f32 / w.max(h)).min(1.0);
-            let r = image::imageops::resize(&it.img, (w * k).round().max(1.0) as u32, (h * k).round().max(1.0) as u32, image::imageops::FilterType::Triangle);
+            let r = image::imageops::resize(
+                &it.img,
+                (w * k).round().max(1.0) as u32,
+                (h * k).round().max(1.0) as u32,
+                image::imageops::FilterType::Triangle,
+            );
             let mut cell = background(r.width(), r.height(), "checker");
             over(&mut cell, &r, 0, 0);
             cells.push((cell, None));
@@ -233,12 +262,27 @@ pub fn sheet(items: &[SheetItem], bg: &str, tile: bool, real_size: bool) -> Rgba
     }
     let cols = cells.len().clamp(1, 4) as u32;
     let rows = (cells.len() as u32).div_ceil(cols);
-    let cw = cells.iter().map(|c| c.0.width().max(c.1.as_ref().map_or(0, |s| s.width()))).max().unwrap_or(1);
-    let small_h = cells.iter().map(|c| c.1.as_ref().map_or(0, |s| s.height() + 8)).max().unwrap_or(0);
+    let cw = cells
+        .iter()
+        .map(|c| c.0.width().max(c.1.as_ref().map_or(0, |s| s.width())))
+        .max()
+        .unwrap_or(1);
+    let small_h = cells
+        .iter()
+        .map(|c| c.1.as_ref().map_or(0, |s| s.height() + 8))
+        .max()
+        .unwrap_or(0);
     let chh = cells.iter().map(|c| c.0.height()).max().unwrap_or(1) + small_h + LABEL_H;
-    let mut out = RgbaImage::from_pixel(cols * (cw + PAD) + PAD, rows * (chh + PAD) + PAD, Rgba([0x0c, 0x0d, 0x12, 255]));
+    let mut out = RgbaImage::from_pixel(
+        cols * (cw + PAD) + PAD,
+        rows * (chh + PAD) + PAD,
+        Rgba([0x0c, 0x0d, 0x12, 255]),
+    );
     for (i, (zoom, small)) in cells.iter().enumerate() {
-        let (cx, cy) = (PAD + (i as u32 % cols) * (cw + PAD), PAD + (i as u32 / cols) * (chh + PAD));
+        let (cx, cy) = (
+            PAD + (i as u32 % cols) * (cw + PAD),
+            PAD + (i as u32 / cols) * (chh + PAD),
+        );
         draw_text(&mut out, cx, cy + 4, &format!("#{}", i + 1), 5, [0xff, 0xd2, 0x5a, 255]);
         over(&mut out, zoom, cx as i64, (cy + LABEL_H) as i64);
         if let Some(s) = small {
@@ -259,12 +303,12 @@ pub fn png(img: &RgbaImage, optimize: bool) -> Result<Vec<u8>> {
         let mut ok = true;
         for p in img.pixels() {
             let c = if p[3] == 0 { [0, 0, 0, 0] } else { p.0 };
-            if !map.contains_key(&c) {
+            if let std::collections::hash_map::Entry::Vacant(e) = map.entry(c) {
                 if colors.len() == 256 {
                     ok = false;
                     break;
                 }
-                map.insert(c, 0u8);
+                e.insert(0u8);
                 colors.push(c);
             }
         }
@@ -274,7 +318,10 @@ pub fn png(img: &RgbaImage, optimize: bool) -> Result<Vec<u8>> {
             for (i, c) in colors.iter().enumerate() {
                 map.insert(*c, i as u8);
             }
-            let data: Vec<u8> = img.pixels().map(|p| map[&(if p[3] == 0 { [0, 0, 0, 0] } else { p.0 })]).collect();
+            let data: Vec<u8> = img
+                .pixels()
+                .map(|p| map[&(if p[3] == 0 { [0, 0, 0, 0] } else { p.0 })])
+                .collect();
             let mut enc = png::Encoder::new(&mut buf, img.width(), img.height());
             enc.set_color(png::ColorType::Indexed);
             enc.set_depth(png::BitDepth::Eight);
@@ -290,7 +337,12 @@ pub fn png(img: &RgbaImage, optimize: bool) -> Result<Vec<u8>> {
             return Ok(buf);
         }
     }
-    image::codecs::png::PngEncoder::new(&mut buf).write_image(img.as_raw(), img.width(), img.height(), image::ExtendedColorType::Rgba8)?;
+    image::codecs::png::PngEncoder::new(&mut buf).write_image(
+        img.as_raw(),
+        img.width(),
+        img.height(),
+        image::ExtendedColorType::Rgba8,
+    )?;
     Ok(buf)
 }
 
