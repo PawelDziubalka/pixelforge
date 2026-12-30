@@ -6,6 +6,7 @@ mod color;
 mod config;
 mod core;
 mod import;
+mod lock;
 mod palette;
 mod render;
 mod sprite;

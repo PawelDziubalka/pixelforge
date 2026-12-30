@@ -112,6 +112,7 @@ pub fn update_manifest(
     assets: &[AssetInfo],
     items: &[Item],
 ) -> Result<Value> {
+    let _lock = crate::lock::acquire(path)?;
     let mut m: Value = if path.exists() {
         serde_json::from_str(&std::fs::read_to_string(path)?)
             .with_context(|| format!("parsing manifest {}", path.display()))?

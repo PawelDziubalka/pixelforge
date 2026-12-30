@@ -2,6 +2,7 @@
 use crate::atlas;
 use crate::config::{self, Config, Roots};
 use crate::import::{self, ImportOpts};
+use crate::lock::{self, FileLock};
 use crate::palette::{self, PColor, Pal, Palette};
 use crate::render::{self, PreviewOpts, SheetItem};
 use crate::sprite::{self, Op, Sprite};
@@ -364,6 +365,17 @@ impl Core {
         Ok((sp, pal, path))
     }
 
+    /// `load` for a tool that writes the sprite back. Keep the lock until after `write`, drop it before rendering.
+    fn load_locked(&self, s: &str) -> Result<(Sprite, Pal, PathBuf, FileLock)> {
+        let path = self.sprite_path(s)?;
+        if !path.is_file() {
+            bail!("sprite '{s}' not found") // before locking: no lock files for mistyped names
+        }
+        let lock = lock::acquire(&path)?;
+        let (sp, pal, path) = self.load(s)?;
+        Ok((sp, pal, path, lock))
+    }
+
     fn preview_png(&self, sp: &Sprite, pal: &Pal, frames: &[usize], o: &PreviewOpts) -> Result<Vec<u8>> {
         render::png(&render::preview(sp, pal, frames, o), false)
     }
@@ -434,6 +446,8 @@ impl Core {
                 p.name
             )
         }
+        let path = self.home.join("palettes").join(format!("{}.json", p.name));
+        let _lock = lock::acquire(&path)?; // a palette can extend itself, so reading the base is part of the change
         let mut colors: Vec<PColor> = match &p.base {
             Some(b) => self.pal(b)?.def.colors,
             None => vec![],
@@ -451,7 +465,6 @@ impl Core {
             colors,
         };
         let pal = Pal::new(def.clone())?;
-        let path = self.home.join("palettes").join(format!("{}.json", p.name));
         std::fs::write(&path, serde_json::to_string_pretty(&def)?)?;
         Ok(Out::text(format!(
             "saved palette {} ({} colors) to {}",
@@ -469,6 +482,7 @@ impl Core {
             bail!("size must be 1..512")
         }
         let path = self.sprite_path(&p.name)?;
+        let _lock = lock::acquire(&path)?;
         if path.exists() && !p.overwrite {
             bail!(
                 "sprite '{}' exists (overwrite: true to replace, or sprite_copy)",
@@ -518,7 +532,7 @@ impl Core {
     }
 
     pub fn sprite_draw(&self, p: SpriteDraw) -> Result<Out> {
-        let (mut sp, pal, path) = self.load(&p.sprite)?;
+        let (mut sp, pal, path, lock) = self.load_locked(&p.sprite)?;
         if p.frame >= sp.frames.len() {
             bail!("frame {} out of range (0..{})", p.frame, sp.frames.len() - 1)
         }
@@ -537,6 +551,7 @@ impl Core {
             log.push(sprite::apply(&mut sp, &pal, p.frame, li, op).with_context(|| format!("op #{i}"))?);
         }
         sp.write(&path, &pal)?;
+        drop(lock);
         let mut out = Out::text(format!(
             "{} | frame {} layer '{}' | {}",
             Self::summary(&sp),
@@ -556,7 +571,7 @@ impl Core {
     }
 
     pub fn sprite_layers(&self, p: SpriteLayers) -> Result<Out> {
-        let (mut sp, pal, path) = self.load(&p.sprite)?;
+        let (mut sp, pal, path, lock) = self.load_locked(&p.sprite)?;
         let need = |n: &Option<String>| n.clone().context("this action needs 'name'");
         match p.action.as_str() {
             "list" => {}
@@ -599,6 +614,7 @@ impl Core {
             }
         }
         sp.write(&path, &pal)?;
+        drop(lock);
         let detail: Vec<String> = sp.frames[0]
             .layers
             .iter()
@@ -619,7 +635,7 @@ impl Core {
     }
 
     pub fn sprite_frames(&self, p: SpriteFrames) -> Result<Out> {
-        let (mut sp, pal, path) = self.load(&p.sprite)?;
+        let (mut sp, pal, path, lock) = self.load_locked(&p.sprite)?;
         let n = sp.frames.len();
         let mut show = vec![];
         match p.action.as_str() {
@@ -695,6 +711,7 @@ impl Core {
             a => bail!("unknown action '{a}'"),
         }
         sp.write(&path, &pal)?;
+        drop(lock);
         let list: Vec<String> = sp
             .frames
             .iter()
@@ -712,7 +729,7 @@ impl Core {
     }
 
     pub fn sprite_meta(&self, p: SpriteMeta) -> Result<Out> {
-        let (mut sp, pal, path) = self.load(&p.sprite)?;
+        let (mut sp, pal, path, lock) = self.load_locked(&p.sprite)?;
         if let Some(m) = p.mirror {
             valid_mirror(&m)?;
             sp.mirror = m;
@@ -724,6 +741,7 @@ impl Core {
             sp.notes = n;
         }
         sp.write(&path, &pal)?;
+        drop(lock);
         Ok(Out::text(Self::summary(&sp)))
     }
 
@@ -792,8 +810,13 @@ impl Core {
     }
 
     pub fn sprite_copy(&self, p: SpriteCopy) -> Result<Out> {
+        let (from, to) = (self.sprite_path(&p.from)?, self.sprite_path(&p.to)?);
+        if !from.is_file() {
+            bail!("sprite '{}' not found", p.from)
+        }
+        // only the target is locked; the source is read whole because saving is a rename
+        let lock = lock::acquire(&to)?;
         let (mut sp, pal, _) = self.load(&p.from)?;
-        let to = self.sprite_path(&p.to)?;
         if to.exists() && !p.overwrite {
             bail!("'{}' exists (overwrite: true)", to.display())
         }
@@ -811,6 +834,7 @@ impl Core {
             }
         }
         sp.write(&to, &pal)?;
+        drop(lock);
         let o = PreviewOpts::default();
         Ok(
             Out::text(format!("copied to {} ({n} px recolored)", to.display())).img(self.preview_png(
@@ -837,6 +861,7 @@ impl Core {
             )
         }
         let path = config::simplify(&real);
+        let _lock = lock::acquire(&path)?;
         std::fs::remove_file(&path).with_context(|| format!("deleting {}", path.display()))?;
         Ok(Out::text(format!("deleted {}", path.display())))
     }
@@ -879,22 +904,24 @@ impl Core {
             Some([c, r]) if c * r > 1 => import::import_cells(img, c, r, &pal, &o)?,
             _ => vec![import::import_image(img, &pal, &o)?],
         };
-        let (mut sp, path) = match &p.into {
+        // the slow part is done, so the lock is held only while the sprite changes
+        let (mut sp, path, lock) = match &p.into {
             Some(s) => {
-                let (sp, _, path) = self.load(s)?;
+                let (sp, _, path, lock) = self.load_locked(s)?;
                 if sp.w != p.w || sp.h != p.h {
                     bail!("into: sprite is {}x{}, import asked for {}x{}", sp.w, sp.h, p.w, p.h)
                 }
-                (sp, path)
+                (sp, path, lock)
             }
             None => {
                 let path = self.sprite_path(&p.name)?;
+                let lock = lock::acquire(&path)?;
                 if path.exists() && !p.overwrite {
                     bail!("sprite '{}' exists (overwrite: true or use 'into')", p.name)
                 }
                 let mut sp = Sprite::new(&name_from_path(&path), p.w, p.h, &pal_name, &[]);
                 sp.frames.clear();
-                (sp, path)
+                (sp, path, lock)
             }
         };
         let base_layer = if sp.frames.is_empty() { 0 } else { sp.default_layer() };
@@ -939,6 +966,7 @@ impl Core {
             )?);
         }
         sp.write(&path, &pal)?;
+        drop(lock);
         let frames: Vec<usize> = (first_new..sp.frames.len()).collect();
         let text = format!(
             "{} | {} | {}",
