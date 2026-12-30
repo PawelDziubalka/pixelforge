@@ -31,6 +31,10 @@ return an error that says nothing was changed.
 - **The cost is paid only when there is something to lose.** Without a conflict nobody waits. The files are small, so
   waiting is short and a time limit is reasonable: 16 parallel draws finish in about 6 ms on a 16x16 sprite and in about
   150 ms on 8 frames of 512x512, the largest size.
+- **A crash doesn't leave the sprite locked.** This is an operating system lock on an open file, not a "the file exists, so
+  it's taken" convention. The system releases it when the process ends, even if it was killed, so nobody has to unlock
+  anything by hand. The empty `.lock` file stays, but its presence means nothing. The time limit is for a different case: a
+  process that is alive but stuck. The sprite itself stays whole, because saving writes a temporary file and renames it.
 
 ## Options not chosen
 
