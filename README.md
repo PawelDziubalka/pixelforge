@@ -66,6 +66,12 @@ Tools: `palette_list`, `palette_show`, `palette_define`, `sprite_new`, `sprite_l
 `sprite_frames`, `sprite_meta`, `sprite_preview`, `sprite_show`, `sprite_copy`, `sprite_delete`, `image_import`,
 `sheet_variants`, `export_png`, `atlas_pack`.
 
+## Parallel use
+
+Several sessions and the CLI can change the same sprite at once: each change holds a lock (`<file>.lock`, an empty file
+that stays there) and the others wait up to 5 seconds. Why it works this way:
+[ADR 0001](docs/adr/0001-lock-files-while-changing-them.md). If you keep sprites in git, ignore `*.pf.json.lock`.
+
 ## Build
 
 ```
